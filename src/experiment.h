@@ -1,0 +1,151 @@
+#ifndef JARHEAD_EXPERIMENT_H
+#define JARHEAD_EXPERIMENT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "config.h"
+#include "network.h"
+#include "rng.h"
+
+/*
+ * Input patterns, presentation schedule and representation metrics.
+ *
+ * Patterns: each has K = round(pattern_density * n_input) active inputs.
+ * S = round(pattern_overlap * K) of them are shared by ALL patterns, the
+ * other K - S are unique to the pattern. pattern_overlap = 0 gives disjoint
+ * patterns; pairwise input overlap (Jaccard) is S / (2K - S).
+ *
+ * Schedule: presentation i lasts present_ticks (pattern on) + gap_ticks
+ * (noise only). pattern_order 0 shows A,B,C,D,A,B,...; pattern_order 1
+ * shuffles the order within every cycle of n_patterns presentations, so all
+ * patterns are shown equally often but no fixed sequence can be learned.
+ *
+ * Response set: after each presentation, the top_n hidden neurons that fired
+ * most during it (top_n = k_winners, or 16 if the budget is off).
+ *
+ * Metrics per presentation of pattern p:
+ *   consistency = Jaccard(response set, last response set of the SAME pattern p)
+ *                 -> high means p is always coded by the same neurons
+ *   separation  = mean Jaccard(response set, last response set of each OTHER pattern)
+ *                 -> LOW means different patterns use different neurons
+ *   recognized  = the response set is more similar to p's last set than to
+ *                 any other pattern's last set (nearest-set classification)
+ * Jaccard(A, B) = |A and B| / |A or B|, between 0 (disjoint) and 1 (equal).
+ *
+ * The top-n response set is a noisy metric when ~60 neurons code a pattern
+ * with nearly equal strength (which 16 of them win is partly luck), so there
+ * are two metrics on the FULL spike-count vector as well:
+ *   cos_same = cosine(count vector, last count vector of the same pattern)
+ *   cos_diff = mean cosine(count vector, last count vector of each other pattern)
+ *   recognized_cos = cos_same is larger than every cos with another pattern
+ * cosine(a, b) = a.b / (|a| |b|): 1 = same shape, 0 = no common neurons.
+ *
+ * Assemblies (from spike counts, in consecutive windows of 5 cycles =
+ * 5 * n_patterns presentations): each neuron's preferred pattern is the one
+ * it fires most for (mean spikes per presentation), and its selectivity index
+ *     SI = (r_pref - r_others) / (r_pref + r_others)
+ * (r_others = mean over the other patterns) is 0 for a neuron that fires
+ * equally for all patterns and 1 for one that fires only for its preferred
+ * pattern. Assembly stability = fraction of neurons whose preferred pattern
+ * is the same as in the previous window (counted over neurons active in both
+ * windows, and separately over neurons that were selective, SI > 0.5).
+ */
+typedef struct {
+    uint32_t index;        /* presentation number, from 0 */
+    uint32_t pattern;      /* which pattern was shown */
+    uint32_t tick_end;     /* last pattern-on tick */
+    uint32_t hidden_spikes;
+    uint32_t distinct;     /* hidden neurons that fired at least once */
+    double   consistency;  /* < 0 if pattern p had no earlier response set */
+    double   separation;   /* < 0 if no other pattern had a response set yet */
+    int      recognized;   /* 1 / 0, or -1 if not all patterns had a set yet */
+    double   cos_same;     /* < 0 if undefined (see above) */
+    double   cos_diff;     /* < 0 if undefined */
+    double   cos_other_max; /* highest cosine with another pattern, < 0 if undefined */
+    double   cos_ref;      /* pattern A after the withhold window: cosine with A's
+                              last response BEFORE the window (the original
+                              assembly); < 0 otherwise */
+    int      recognized_cos; /* 1 / 0, or -1 if not all patterns seen yet */
+    int      probe;        /* 1 = frozen test presentation of A (see config: probe) */
+    double   margin;       /* cos_same - cos_other_max (all other patterns), < -1 if undefined */
+    double   margin_dist;  /* cos_same - max cosine with the distractors C, D only */
+} PresentationResult;
+
+/* One closed assembly window (5 cycles). */
+typedef struct {
+    uint32_t end_presentation; /* index of the last presentation in the window */
+    uint32_t active;           /* neurons that fired in the window */
+    uint32_t selective;        /* of those, SI > 0.5 */
+    double   mean_si;
+    double   stability_all;    /* < 0 for the first window */
+    double   stability_sel;    /* < 0 for the first window */
+} WindowResult;
+
+typedef struct {
+    uint32_t n_patterns, n_input, n_hidden, top_n;
+    uint8_t *patterns;   /* n_patterns rows of n_input bytes: patterns[p*n_input + i] */
+    uint8_t *silence;    /* all-zero input row for the gaps */
+    uint32_t *schedule;  /* pattern shown in presentation i */
+    uint32_t n_schedule; /* presentations that fit into n_ticks (started ones) */
+    uint32_t n_complete; /* presentations whose pattern-on phase ends within n_ticks */
+    uint32_t *count;     /* spikes per hidden neuron in the current presentation */
+    uint8_t *cur_set;    /* scratch: response set being evaluated */
+    uint8_t *last_set;   /* n_patterns rows of n_hidden: latest response set per pattern */
+    uint8_t *has_set;    /* per pattern: 1 once last_set holds a real set */
+    uint32_t *last_count; /* n_patterns rows of n_hidden: latest count vector per pattern */
+    uint32_t *last_eval_count; /* counts of the most recently evaluated presentation */
+    uint32_t *ref_a;     /* A's count vector from its last presentation before the
+                            withhold window (reference for cos_ref) */
+    bool     has_ref_a;
+    uint32_t withhold_from, withhold_to;
+    uint8_t *orig_a;     /* per hidden neuron: 1 = selective A neuron (pref A, SI > 0.5)
+                            at A's last presentation before the withhold window */
+    uint32_t probe_index; /* presentation shown as frozen A probe, or UINT32_MAX */
+    /* A/B/A criterion (evaluated after the run, experiment_print_aba):
+     * during every A presentation the margin of the counts accumulated so far
+     * is recorded at checkpoints every crit_check ticks, in two versions:
+     * chk[0] = vs distractors C, D only; chk[1] = vs all other patterns.
+     * chk[v][presentation * n_checks + k], -2 = undefined. */
+    float    crit_frac;
+    uint32_t crit_run, crit_check, n_checks, present_ticks;
+    float   *chk[2];
+    /* Assembly windows of win_len = 5 * n_patterns presentations. */
+    uint32_t win_len;
+    double  *resp;       /* n_hidden rows of n_patterns: spikes summed over the window */
+    uint32_t *resp_n;    /* per pattern: presentations inside the window */
+    int32_t *pref;       /* per neuron: preferred pattern in the last closed window, -1 = silent */
+    float   *si;         /* per neuron: selectivity index in the last closed window */
+    WindowResult *windows;
+    uint32_t n_windows;
+    PresentationResult *results; /* one per completed presentation */
+    uint32_t n_results;
+} Experiment;
+
+/* Creates the patterns and the presentation schedule. */
+bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng);
+void experiment_free(Experiment *ex);
+
+/* True during the frozen probe presentation (all plasticity must be off). */
+bool experiment_is_probe(const Experiment *ex, const Config *cfg, uint32_t tick);
+
+/* Input row for this tick (a pattern or silence); sets *pattern_out and *on. */
+const uint8_t *experiment_input(const Experiment *ex, const Config *cfg, uint32_t tick,
+                                uint32_t *pattern_out, bool *on);
+
+/* Call every tick after network_step. Counts spikes while a pattern is on and
+ * evaluates the presentation on its last pattern-on tick. Returns the new
+ * result, or NULL if no presentation ended this tick. */
+const PresentationResult *experiment_observe(Experiment *ex, const Config *cfg,
+                                             const Network *net, uint32_t tick);
+
+/* Prints the representation summary (consistency, separation, cosine,
+ * assemblies, recurrent weights between assemblies, tuning). */
+void experiment_print_summary(const Experiment *ex, Network *net, const Config *cfg);
+
+/* A/B/A result (protocol 1): criterion, probe, code preservation; also one
+ * machine-readable "RESULT," line for aggregating seeds. */
+void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
+                          uint32_t unprot_probe, uint32_t prot_probe);
+
+#endif
