@@ -140,6 +140,45 @@ static void count_protection(const DormantPool *pool, const Network *net, const 
     }
 }
 
+/* Marks the "free" hidden neurons at the end of phase 1: those not selective
+ * for any pattern (no preferred pattern with SI > 0.5 in the last closed
+ * assembly window; with input noise almost every neuron fires a little for
+ * every pattern, so "no spike at all" would find none). */
+static void mark_free_neurons(const Experiment *ex, uint8_t *free_mask) {
+    uint32_t n_free = 0;
+    for (uint32_t h = 0; h < ex->n_hidden; h++) {
+        free_mask[h] = !(ex->pref[h] >= 0 && ex->si[h] > 0.5f);
+        n_free += free_mask[h];
+    }
+    printf("    free hidden neurons (not selective for A, C or D): %" PRIu32 "\n", n_free);
+}
+
+/* Splits B's latest response (its last phase-2 presentation) into the share
+ * of its spikes coming from A's original assembly, from the free neurons of
+ * mark_free_neurons, and from neurons that are forgetting (protection weight
+ * >= 10% of protect_w). share[] stays -1 if B evoked no spikes. */
+static void b_landing(const Experiment *ex, const Network *net, const Config *cfg,
+                      const float *prot_w, const uint8_t *free_mask, double share[3]) {
+    uint32_t nh = ex->n_hidden;
+    const uint32_t *b = &ex->last_count[nh]; /* row 1 = B */
+    double total = 0, from_a = 0, from_free = 0, from_prot = 0;
+    for (uint32_t h = 0; h < nh; h++) {
+        if (!b[h]) continue;
+        total += b[h];
+        if (ex->orig_a[h]) from_a += b[h];
+        if (free_mask[h]) from_free += b[h];
+        if (cfg->protect_w > 0.0f && prot_w[net->n.n_input + h] >= 0.1f * cfg->protect_w)
+            from_prot += b[h];
+    }
+    if (total > 0) {
+        share[0] = from_a / total;
+        share[1] = from_free / total;
+        share[2] = from_prot / total;
+    }
+    printf("    B's last response: %.0f spikes; from A's assembly %.0f%%, from free neurons %.0f%%,"
+           " from forgetting neurons %.0f%%\n", total, 100 * share[0], 100 * share[1], 100 * share[2]);
+}
+
 /* Mean of a per-neuron value over the hidden neurons marked in set[]
  * (indexed by hidden id); -1 if the set is empty. */
 static double mean_over_set(const float *value, const uint8_t *set, uint32_t n_input,
@@ -293,6 +332,17 @@ int main(int argc, char **argv) {
     uint64_t react_a_at_start = 0, react_a_at_probe = 0;
     uint32_t unprot_at_probe = 0, prot_at_probe = 0;
     double thr_orig_at_start = 0;
+    /* Where does B land? free_at_start marks hidden neurons that fired for
+     * none of A, C, D in their last phase-1 presentation. At the probe, B's
+     * last phase-2 response is split into the share of its spikes from A's
+     * original assembly, from those free neurons and from neurons that are
+     * forgetting (protection weight >= 10% of protect_w); the groups overlap. */
+    uint8_t *free_at_start = calloc(cfg.n_hidden, 1);
+    if (!free_at_start) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    double b_share[3] = {-1.0, -1.0, -1.0}; /* from A, from free, from forgetting */
     const uint32_t period = cfg.present_ticks + cfg.gap_ticks;
 
     for (uint32_t tick = 0; tick < cfg.n_ticks; tick++) {
@@ -337,6 +387,7 @@ int main(int argc, char **argv) {
                     print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_start = pool.react_watch;
                     thr_orig_at_start = mean_threshold_of(&net, ex.orig_a, cfg.n_hidden);
+                    mark_free_neurons(&ex, free_at_start);
                 }
                 if (r->probe) {
                     printf("  --- end of withhold, frozen probe of A\n");
@@ -346,6 +397,7 @@ int main(int argc, char **argv) {
                     print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_probe = pool.react_watch;
                     count_protection(&pool, &net, &cfg, &unprot_at_probe, &prot_at_probe);
+                    b_landing(&ex, &net, &cfg, protection_weight(&pool, &cfg), free_at_start, b_share);
                     printf("    capacity: %" PRIu32 " hidden neurons unprotected (no %s weight), %" PRIu32
                            " strongly protected (that weight >= protect_w)\n", unprot_at_probe,
                            cfg.protect_src >= 1 ? "forgotten" : "dormant", prot_at_probe);
@@ -408,11 +460,12 @@ int main(int argc, char **argv) {
     experiment_print_summary(&ex, &net, &cfg);
     if (cfg.protocol == 1) {
         experiment_print_aba(&ex, &cfg, react_a_at_probe - react_a_at_start, unprot_at_probe,
-                             prot_at_probe);
+                             prot_at_probe, b_share);
     }
     printf("  output: %s/%s_ticks.csv, _presentations.csv%s\n", cfg.out_dir, cfg.run_name,
            cfg.log_raster ? ", _raster.csv" : "");
 
+    free(free_at_start);
     experiment_free(&ex);
     pool_free(&pool);
     homeostasis_free(&homeo);

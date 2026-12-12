@@ -17,6 +17,14 @@ static void post_triggered(Network *net, const Config *cfg, uint32_t pre, uint32
     const Neurons *n = &net->n;
     float tr = n->trace[pre];
     float dw = cfg->eta_post * (tr - cfg->post_target);
+    /* Activity-gated depression (ltd_gate > 0): an input is only weakened in
+     * proportion to how active it has been recently (rate_avg, ~500 ticks)
+     * above the noise level. An input that never carried a pattern keeps its
+     * weight, so a pattern seen for the first time can still drive neurons. */
+    if (dw < 0.0f && cfg->ltd_gate > 0.0f) {
+        float g = (n->rate_avg[pre] - cfg->input_noise) / cfg->ltd_gate;
+        dw *= g < 0.0f ? 0.0f : (g > 1.0f ? 1.0f : g);
+    }
     Synapse *out = network_out(net, pre);
     for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
         if (!n->spiked[out[j].post]) continue;

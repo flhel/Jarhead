@@ -649,7 +649,7 @@ static CritResult criterion(const Experiment *ex, int v, const uint32_t *p1, uin
 }
 
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
-                          uint32_t unprot_probe, uint32_t prot_probe) {
+                          uint32_t unprot_probe, uint32_t prot_probe, const double b_share[3]) {
     /* Collect A's presentations per phase. */
     uint32_t *p1 = calloc(ex->n_results, sizeof *p1), *p3 = calloc(ex->n_results, sizeof *p3);
     if (!p1 || !p3) { free(p1); free(p3); return; }
@@ -735,6 +735,7 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
     }
     printf(",n2_d=%d,t2_d=%d,lrn1_d=%.3f,lrn2_d=%.3f,own2_d=%.3f,own2_a=%.3f", n2_crit, t2_crit, lrn1,
            lrn2, own2_d, own2_a);
+    printf(",b_from_a=%.3f,b_from_free=%.3f,b_from_prot=%.3f", b_share[0], b_share[1], b_share[2]);
     printf(",cos_ref1=%.3f,auc_ref=%.3f,react_withhold=%" PRIu64 ",unprot_probe=%" PRIu32
            ",prot_probe=%" PRIu32 ",protect_w=%.2f,shadow_ref=%" PRIu32 ",protect_src=%" PRIu32 "\n", cos_ref1, auc_ref,
            react_withhold, unprot_probe, prot_probe, (double)cfg->protect_w, cfg->shadow_ref, cfg->protect_src);

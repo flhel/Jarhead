@@ -143,13 +143,33 @@ Neuronen und lassen sich kaum noch auseinanderhalten.
   Schreibtisch, auch wenn er gerade nicht da ist.
 - **Dazu eine Untergrenze:** Ein vergessendes Neuron darf seine Schwelle nie unter 90 % des
   Werts senken, den es vorher hatte. Das ist eine feste Grenze statt „nur langsamer“.
-- **Ergebnis:** Beim normalen Thermostat-Tempo ist der Zusammenstoß jetzt so klein wie ganz
-  ohne Thermostat. Die Untergrenze hilft zusätzlich, wenn der Thermostat sehr schnell
-  eingestellt ist. Zufälliges Rauschen holt A nicht mehr fälschlich zurück, und das
-  Wiederlernen bleibt genauso schnell.
+- **Ergebnis – mit einer wichtigen Korrektur:** Zuerst sah es so aus, als sei der
+  Zusammenstoß damit fast gelöst. Dann haben wir zum ersten Mal direkt gemessen, wie gut B
+  gelernt wird – und B wurde **überhaupt nicht** gelernt. Der Grund: In Phase 1 sind B’s
+  Eingänge still, und die Lernregel schwächt stille Eingänge jedes Mal, wenn ein Neuron
+  feuert. Am Ende von Phase 1 waren B’s Leitungen praktisch auf null. B konnte niemanden
+  mehr zum Feuern bringen, also auch nichts lernen. Der „Zusammenstoß“ war nur B’s
+  Rauschen, das zufällig auf A’s Neuronen landete.
+- **Reparatur:** Eingangs-Leitungen, die nie gefestigt wurden, fallen jetzt nicht mehr unter
+  eine kleine Mindeststärke (0,03). So hat ein neues Muster immer ein bisschen Kraft. Jetzt
+  lernt B ungefähr so schnell wie früher A. (Eine zweite Idee – stille Eingänge gar nicht
+  mehr zu schwächen – hat B auch geholfen, aber dann wurde A in Phase 2 nicht mehr
+  vergessen. Damit wäre der ganze Versuch sinnlos.)
+- **Der echte Zusammenstoß:** Jetzt, wo B wirklich gelernt wird, landet B fast komplett
+  (rund 90 %) auf A’s alten Neuronen – egal wie schnell der Thermostat ist und trotz Schutz.
+  Es gibt nämlich **keine freien Neuronen** mehr: A, C und D belegen nach Phase 1 alle 256.
+  A’s Neuronen sind die einzigen, die gerade nichts zu tun haben. Der Schwellen-Schutz hilft
+  dagegen nicht, weil B seine eigenen Leitungen zu diesen Neuronen stärkt.
+- **Was das für Dachboden gegen Löschen heißt:** Der Dachboden holt A’s *altes* Team sehr
+  schnell zurück (rund 80-mal schneller als beim ersten Lernen) – aber genau dort wohnt
+  jetzt B, also lassen sich A und B schlecht unterscheiden. Beim Löschen baut sich A ein
+  *neues* Team (nur rund 7-mal schneller), das dafür von B getrennt bleibt.
 - Beim **Löschen** gilt derselbe Schutz (damit sich die Varianten nur im Dachboden
   unterscheiden). Dort hilft er wenig: Ist die Leitung gelöscht, ist auch der Schutz weg.
-- **Noch offen:** Wenn sich die Muster stark überschneiden (die Hälfte der Eingänge ist
+- **Noch offen (1):** Damit B nicht auf A’s Neuronen landet, braucht das Netz entweder mehr
+  Platz (mehr Neuronen oder kleinere Teams, damit freie Neuronen übrig bleiben) oder einen
+  Schutz direkt an den Leitungen (vergessende Neuronen dürfen keine neuen Leitungen stärken).
+- **Noch offen (2):** Wenn sich die Muster stark überschneiden (die Hälfte der Eingänge ist
   gleich), stoßen A und B weiter zusammen – auch ganz ohne Thermostat. Das liegt nicht an
   den Schwellen, sondern daran, dass die Neuronen auf die *gemeinsamen* Eingänge hören.
   Nächste Idee: Eingänge, die in vielen Mustern vorkommen, beim Lernen weniger zählen lassen,
@@ -233,6 +253,7 @@ Muster).
 | `protect_w` | Stärke des Schutzes für Neuronen, die gerade etwas vergessen | 0.5 |
 | `protect_src` | Was als „Vergessen“ zählt: 0 = nur Dachboden, 1 = dünner werdende Leitungen, 2 = nicht mehr benutzte Leitungen | 2 |
 | `protect_floor` | Untergrenze: Schwelle eines vergessenden Neurons nie unter diesem Anteil des alten Werts | 0.9 |
+| `w_in_floor` | Mindeststärke für nie gefestigte Eingangs-Leitungen (damit neue Muster lernbar bleiben) | 0.03 |
 | `explore` | Neue Leitungen sprießen lassen (1) oder nicht (0) | 1 |
 | `pattern_overlap` | Wie sehr sich die Muster überschneiden (0 = gar nicht) | 0 |
 | `seed` | Startwert für den Zufall | 1 |

@@ -8,6 +8,9 @@
 #   lrn1/lrn2 learning area: mean end margin over the first 10 presentations
 #   own1/own2 end-of-phase margin (mean of last 3), A phase 1 / B phase 2
 #   own2_a    B's end margin vs all patterns incl. A's old code
+#   from_A / from_free / from_prot  share of B's last phase-2 spikes coming from
+#             A's original assembly / neurons not selective at the end of phase 1 /
+#             neurons that are forgetting (groups overlap)
 BEGIN { FS = "," }
 /^RESULT/ {
   delete v
@@ -18,6 +21,7 @@ BEGIN { FS = "," }
   if (v["t2_d"] > 0) { acc(k, "t2", v["t2_d"]); rch[k]++ }
   acc(k, "l1", v["lrn1_d"]); acc(k, "l2", v["lrn2_d"])
   acc(k, "o1", v["own_d"]); acc(k, "o2", v["own2_d"]); acc(k, "o2a", v["own2_a"])
+  if (v["b_from_a"] >= 0) { acc(k, "ba", v["b_from_a"]); acc(k, "bf", v["b_from_free"]); acc(k, "bp", v["b_from_prot"]) }
 }
 function acc(k, name, x) { S[k, name] += x; Q[k, name] += x * x; C[k, name]++ }
 function ms(k, name,   c, m, sd) {
@@ -26,11 +30,12 @@ function ms(k, name,   c, m, sd) {
   return sprintf(m >= 10 ? "%6.0f±%-6.0f" : "%6.2f±%-6.2f", m, sd)
 }
 END {
-  printf "%-24s %3s | %-13s %-13s %4s | %-13s %-13s | %-13s %-13s %-13s\n", "label", "n", \
-    "t1 (A, ph1)", "t2 (B, ph2)", "rch2", "lrn1 (A)", "lrn2 (B)", "own1 (A)", "own2 (B)", "own2_a (B)"
+  printf "%-24s %3s | %-13s %-13s %4s | %-13s %-13s | %-13s %-13s %-13s | %-13s %-13s %-13s\n", "label", "n", \
+    "t1 (A, ph1)", "t2 (B, ph2)", "rch2", "lrn1 (A)", "lrn2 (B)", "own1 (A)", "own2 (B)", "own2_a (B)", \
+    "from_A", "from_free", "from_prot"
   for (i = 1; i <= nk; i++) {
     k = order[i]
-    printf "%-24s %3d | %s %s %4d | %s %s | %s %s %s\n", k, n[k], ms(k, "t1"), ms(k, "t2"), rch[k], \
-      ms(k, "l1"), ms(k, "l2"), ms(k, "o1"), ms(k, "o2"), ms(k, "o2a")
+    printf "%-24s %3d | %s %s %4d | %s %s | %s %s %s | %s %s %s\n", k, n[k], ms(k, "t1"), ms(k, "t2"), rch[k], \
+      ms(k, "l1"), ms(k, "l2"), ms(k, "o1"), ms(k, "o2"), ms(k, "o2a"), ms(k, "ba"), ms(k, "bf"), ms(k, "bp")
   }
 }

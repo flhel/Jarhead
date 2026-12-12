@@ -168,6 +168,8 @@ bool config_validate(const Config *c, FILE *err) {
     ok &= check(c->shadow_ref <= 1 && c->protect_w >= 0.0f, err, "shadow_ref must be 0/1, protect_w >= 0");
     ok &= check(c->protect_src <= 2 && c->protect_ramp > 0, err,
                 "protect_src must be 0, 1 or 2, protect_ramp > 0");
+    ok &= check(c->ltd_gate >= 0.0f && c->w_in_floor >= 0.0f && c->w_in_floor < c->w_max, err,
+                "ltd_gate must be >= 0, w_in_floor in [0, w_max)");
     ok &= check(c->protect_floor >= 0.0f && c->protect_floor <= 1.0f, err,
                 "protect_floor must be in [0, 1]");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");

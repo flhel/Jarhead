@@ -145,6 +145,12 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
             Synapse *s = &out[j];
             if (s->w > s->w_peak) s->w_peak += cfg->consolidation_rate * (s->w - s->w_peak);
             if (cfg->decay && tick - s->last_active > cfg->decay_delay) s->w *= keep;
+            /* Input weight floor: a never-consolidated input synapse is held at
+             * w_in_floor whatever lowered it (depression, decay, scaling), so
+             * a pattern never seen before keeps some drive. Consolidated
+             * synapses may still fall below it and go dormant (forgetting). */
+            if (pre < net->n.n_input && s->w < cfg->w_in_floor && s->w_peak < cfg->pool_min_peak)
+                s->w = cfg->w_in_floor;
             /* A sprouted synapse "survives" once it consolidates. */
             if (s->sprouted == 1 && s->w_peak >= cfg->pool_min_peak) {
                 s->sprouted = 2;

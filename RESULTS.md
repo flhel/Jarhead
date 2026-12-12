@@ -7,6 +7,11 @@ can be regenerated with the commands given (runs are seeded).
 
 ## 2026-12-12 — Protection by "forgotten consolidated weight" (`protect_src`)
 
+> **Correction (later the same day):** in these runs B was never actually learned. Its input
+> weights had been depressed to ~0.001 during phase 1, so B evoked only ~50 spikes per
+> presentation. `area(all)` here measures A against B's residual noise response, not against
+> a B assembly. See "B learning and the corrected A/B collision" below.
+
 **Question.** In the A/B/A protocol, B is learned on A's quiet neurons while A is absent
 (the "A/B collision"). The old protection slowed threshold lowering by the *dormant*
 weight onto a neuron, which only appears ~13k ticks after B starts recruiting. Does it
@@ -81,6 +86,11 @@ ticks of phase 2; sweep at overlap 0 and 0.5.
 
 ## 2026-12-12 — Protection from disuse (`protect_src=2`) and threshold floor (`protect_floor`)
 
+> **Correction (later the same day):** in these runs B was never actually learned. Its input
+> weights had been depressed to ~0.001 during phase 1, so B evoked only ~50 spikes per
+> presentation. `area(all)` here measures A against B's residual noise response, not against
+> a B assembly. See "B learning and the corrected A/B collision" below.
+
 **Question.** With `protect_src=1` the protection only starts when decay starts
 (~3k ticks after A's last use), and A's thresholds already drop before that. Does
 protection that starts at *disuse* close the remaining A/B collision? If drift remains,
@@ -134,3 +144,91 @@ Relearning vs distractors (`area(C,D)` 0.95–0.97) and code preservation (`cos_
 
 **Next.** Measure B's learning in phase 2 (does protection cost B anything?), make
 `target_rate` scale with the budget, and try IDF-style input weighting for overlap 0.5.
+
+---
+
+## 2026-12-12 — B learning and the corrected A/B collision
+
+**B-learning measure.** B's presentations in phase 2 are judged by the same bar as A in phase
+1: margin vs distractors C, D, target = 0.8 × A's own end-of-phase-1 margin (RESULT fields
+`t2_d`, `lrn2_d`, `own2_d`; table from `scripts/b_agg.awk`). "Where B lands" splits B's last
+phase-2 response into spikes from A's original assembly, from neurons not selective for any
+pattern at the end of phase 1 ("free"), and from neurons that are forgetting (protection
+weight >= 10% of `protect_w`); the groups overlap.
+
+**Finding 1: B was never learned.** With the previous defaults, B reached the criterion in 0 of
+8 runs in every condition (pool or delete, protect_src 0 or 2, overlap 0 or 0.5). At overlap 0,
+B's end margin vs C, D was −0.22 to −0.28, and B evoked ~50 hidden spikes per presentation
+(A, C: ~2800). Cause: the post-triggered input rule weakens every silent input on each post
+spike. B's inputs are silent throughout phase 1, so their weights fell from 0.05–0.15 to a
+mean of 0.001. Since B then drives no neuron, its synapses cannot grow (and exploration's
+new 0.05 synapses are pruned).
+
+**Two fixes, each on its own** (8 seeds, overlap 0, homeo_ratio 200, `results/bfix/`):
+- (a) `w_in_floor=0.03`: never-consolidated input synapses are held at >= 0.03, enforced in
+  the maintenance pass; consolidated synapses can still fall below it and go dormant.
+- (b) `ltd_gate=0.01`: depression in the input rule is scaled by
+  clamp((rate_avg[pre] − input_noise) / 0.01, 0, 1).
+
+| pool, overlap 0 | base | floor (a) | gate (b) |
+|---|---|---|---|
+| B reaches criterion in phase 2 | 0/8 | 8/8, 2129 ticks | 8/8, 1051 ticks |
+| A ticks to criterion in phase 1 | 1899 | 1895 | 2019 |
+| A's end-of-phase-1 margin (selectivity) | 0.95 | 0.92 | 0.96 |
+| A faded at the probe | 8/8 | 8/8 | **2/8** |
+| savings vs C,D / area(C,D) | 115 / 0.97 | 80 / 0.88 | 151 / 0.95 |
+| area(all) | 0.73 | 0.27 | 0.44 |
+| B's spikes from A's assembly / free / forgetting | 8% / 0% / 13% | 90% / 0% / 84% | 83% / 1% / 50% |
+
+The gate stops depressing A's inputs once A is absent (they go quiet too), so A only fades
+through slow decay and mostly is **not forgotten** by the probe (pool 2/8, delete 1/8,
+overlap 0.5: 0/8). Without forgetting, savings cannot be measured, so the gate breaks the
+A/B/A protocol. **Chosen: the floor**, now the default (`w_in_floor=0.03`). Side effect:
+never-consolidated input synapses sit at 0.03 = `dormant_thresh`, so exploration no longer
+prunes them.
+
+**Finding 2: there are no free neurons.** At the end of phase 1, 0–1 of the 256 hidden
+neurons are not selective for A, C or D (~85 each). B can only be coded on neurons that
+already belong to a pattern, and A's are the ones that have gone quiet.
+
+**Collision sweep with the floor** (defaults; 8 seeds; `results/floorsweep_ov{0,0.5}.table`):
+
+| overlap 0 | homeo off | ratio 25 | 100 | 200 | 800 |
+|---|---|---|---|---|---|
+| pool: area(all) | 0.22 | 0.45 | 0.29 | 0.27 | 0.21 |
+| pool: savings vs C,D | 95 | 55 | 74 | 80 | 78 |
+| pool: cos_ref | 0.94 | 0.88 | 0.92 | 0.93 | 0.95 |
+| delete: area(all) | 0.59 | 0.69 | 0.70 | 0.69 | 0.68 |
+| delete: savings vs C,D | 8.0 | 8.8 | 7.6 | 7.0 | 6.3 |
+| delete: cos_ref | 0.70 | 0.47 | 0.55 | 0.58 | 0.63 |
+| B: reaches criterion (all rows) | 8/8 | 8/8 | 8/8 | 8/8 | 8/8 |
+| B's spikes from A's assembly (pool) | 88% | 95% | 91% | 90% | 87% |
+| B's spikes from forgetting neurons (pool) | 71% | 89% | 87% | 84% | 80% |
+
+Delete without protection (`delete_ps0`) matches delete with protection within noise.
+
+**Corrected interpretation of the A/B collision.**
+- The earlier "collision" results (protect_src 1 and 2, protect_floor) measured A against
+  B's residual noise spikes landing on A's low-threshold neurons. Protection did reduce
+  that, but B never had an assembly of its own then.
+- With B learnable, B is coded on A's original assembly (87–95% of its spikes) in **every**
+  condition, including homeostasis off and full disuse protection + floor. Threshold
+  protection does not stop it. B does not need lower thresholds to recruit A's neurons;
+  it recruits them by strengthening its own input synapses onto them, and A's neurons are
+  the only ones not busy with C or D.
+- This is a trade-off between pool and delete, not a threshold problem:
+  - **pool** restores A's *original* assembly fast (savings vs C,D ~80, cos_ref ~0.93), but
+    B now lives there, so A and B collide (area(all) ~0.27);
+  - **delete** re-codes A on new neurons (savings ~7, cos_ref ~0.58), which keeps A
+    separable from B (area(all) ~0.69).
+- Slower homeostasis no longer helps; with the pool the collision is now worst with
+  homeostasis off (0.22) and least bad at ratio 25 (0.45).
+- Overlap 0.5 stays poor for both (A's own margin 0.34–0.41, area(all) 0.07–0.20); B
+  reaches the criterion in 1–8 of 8 runs depending on homeostasis speed. That remains a
+  coding problem (shared inputs).
+
+**Open.** With no free neurons and threshold protection unable to stop B, preventing the
+collision needs either capacity (more hidden neurons or smaller assemblies, so new patterns
+find free neurons) or protection at the synapse level (e.g. limit LTP onto neurons that are
+forgetting). The paused steps (auto `target_rate`, IDF input weighting) are unblocked now
+that B can be learned.

@@ -59,6 +59,12 @@
     X(float, eta_post,        0.001f,    "learning rate, input_rule 1")                  \
     X(float, post_target,     0.4f,      "input_rule 1: pre traces above this grow, "     \
                                          "below shrink")                                 \
+    X(float, ltd_gate,        0.0f,      "input_rule 1: depression scaled by "            \
+                                         "clamp((rate_avg[pre] - input_noise) / ltd_gate,"\
+                                         " 0, 1), so never-active inputs are not "        \
+                                         "weakened (0 = off)")                           \
+    X(float, w_in_floor,      0.03f,     "never-consolidated input synapses are kept at " \
+                                         "or above this weight (0 = off)")               \
     X(float, a_plus_rec,      0.010f,    "LTP rate, hidden->hidden synapses (0 = fixed)")\
     X(float, a_minus_rec,     0.024f,    "LTD rate, hidden->hidden synapses")            \
     X(u32,   stdp_soft,       0,         "0 = additive STDP + clip, 1 = soft bounds")    \
