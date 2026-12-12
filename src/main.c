@@ -144,13 +144,14 @@ static void count_protection(const DormantPool *pool, const Network *net, const 
  * for any pattern (no preferred pattern with SI > 0.5 in the last closed
  * assembly window; with input noise almost every neuron fires a little for
  * every pattern, so "no spike at all" would find none). */
-static void mark_free_neurons(const Experiment *ex, uint8_t *free_mask) {
+static uint32_t mark_free_neurons(const Experiment *ex, uint8_t *free_mask) {
     uint32_t n_free = 0;
     for (uint32_t h = 0; h < ex->n_hidden; h++) {
         free_mask[h] = !(ex->pref[h] >= 0 && ex->si[h] > 0.5f);
         n_free += free_mask[h];
     }
     printf("    free hidden neurons (not selective for A, C or D): %" PRIu32 "\n", n_free);
+    return n_free;
 }
 
 /* Splits B's latest response (its last phase-2 presentation) into the share
@@ -289,6 +290,18 @@ int main(int argc, char **argv) {
         cfg.withhold_to = cfg.p1_presentations + cfg.p2_presentations;
         cfg.n_ticks = (cfg.withhold_to + cfg.p3_presentations) * (cfg.present_ticks + cfg.gap_ticks);
     }
+    /* Auto target rate (target_rate = 0): a fixed fraction of the highest rate
+     * the energy budget allows, so it scales with k and n_hidden. Resolved
+     * here, before the CSV headers are written, so they show the value used. */
+    if (cfg.target_rate <= 0.0f) {
+        if (cfg.k_winners == 0) {
+            fprintf(stderr, "error: target_rate 0 (auto) needs an energy budget (k_winners > 0)\n");
+            return 1;
+        }
+        double limit = (double)cfg.k_winners / cfg.n_hidden * cfg.present_ticks /
+                       (cfg.present_ticks + cfg.gap_ticks);
+        cfg.target_rate = (float)(cfg.target_frac * limit);
+    }
 
     Rng rng_wiring, rng_input;
     rng_seed(&rng_wiring, cfg.seed, STREAM_WIRING);
@@ -315,8 +328,9 @@ int main(int argc, char **argv) {
     Experiment ex;
     Homeostasis homeo;
     DormantPool pool;
+    InputIdf idf;
     if (!experiment_init(&ex, &cfg, &rng_wiring) || !homeostasis_init(&homeo, &net, &cfg) ||
-        !pool_init(&pool, &cfg, net.n.n_total, net.n.n_input)) {
+        !pool_init(&pool, &cfg, net.n.n_total, net.n.n_input) || !idf_init(&idf, net.n.n_input)) {
         fprintf(stderr, "error: out of memory\n");
         return 1;
     }
@@ -342,7 +356,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "out of memory\n");
         return 1;
     }
-    double b_share[3] = {-1.0, -1.0, -1.0}; /* from A, from free, from forgetting */
+    /* b_share: [0..2] = share of B's spikes from A, from free, from forgetting
+     * neurons (b_landing); [3] = number of free neurons (mark_free_neurons). */
+    double b_share[4] = {-1.0, -1.0, -1.0, 0.0};
     const uint32_t period = cfg.present_ticks + cfg.gap_ticks;
 
     for (uint32_t tick = 0; tick < cfg.n_ticks; tick++) {
@@ -353,8 +369,10 @@ int main(int argc, char **argv) {
         if (probe && tick % period == 0) pool_reset_shadow_peak(&pool, net.n.n_total);
 
         network_step(&net, &cfg, input, &rng_input, tick);
+        idf_observe(&idf, &net, &cfg, input_on); /* input frequencies for IDF weighting */
         if (!probe) {
-            learning_stdp(&net, &cfg, tick);
+            learning_stdp(&net, &cfg, tick, protection_weight(&pool, &cfg),
+                          cfg.idf_ref > 0.0f ? idf.freq : NULL);
             memory_reactivate(&pool, &net, &cfg, tick, false);
             homeostasis_step(&homeo, &net, &cfg, tick, protection_weight(&pool, &cfg));
             memory_maintenance(&pool, &net, &cfg, tick);
@@ -387,7 +405,7 @@ int main(int argc, char **argv) {
                     print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_start = pool.react_watch;
                     thr_orig_at_start = mean_threshold_of(&net, ex.orig_a, cfg.n_hidden);
-                    mark_free_neurons(&ex, free_at_start);
+                    b_share[3] = mark_free_neurons(&ex, free_at_start);
                 }
                 if (r->probe) {
                     printf("  --- end of withhold, frozen probe of A\n");
@@ -468,6 +486,7 @@ int main(int argc, char **argv) {
     free(free_at_start);
     experiment_free(&ex);
     pool_free(&pool);
+    idf_free(&idf);
     homeostasis_free(&homeo);
     network_free(&net);
     return 0;

@@ -232,3 +232,71 @@ collision needs either capacity (more hidden neurons or smaller assemblies, so n
 find free neurons) or protection at the synapse level (e.g. limit LTP onto neurons that are
 forgetting). The paused steps (auto `target_rate`, IDF input weighting) are unblocked now
 that B can be learned.
+
+---
+
+## 2026-12-12 — Capacity, synapse-level protection, auto target_rate, IDF
+
+All runs: `--protocol=1`, 8 seeds, defaults (homeo_ratio 200, protect_src 2, protect_floor
+0.9, w_in_floor 0.03) unless stated. Tables from `scripts/b_agg.awk` / `scripts/aba_agg.awk`.
+
+**1. Capacity** (`results/cap512/`, overlap 0). 512 hidden neurons with the same k ratio
+(k 32) and per-neuron settings scaled (max_out 320, p_recurrent 0.025, pool_capacity 8192,
+sprout_rate 0.4); extra condition: 512 neurons with the old k 16 (same absolute assembly size)
+and target_rate 0.015 (same fraction of the budget limit).
+
+| network | free neurons after phase 1 | B from A's old / free | own2_a (B vs A's old code) | pool: area(all) / sav(C,D) / cos_ref | delete: area(all) / sav(C,D) |
+|---|---|---|---|---|---|
+| 256, k 16 | 1.4 | 90% / 0% | 0.15 | 0.27 / 80 / 0.93 | 0.69 / 7 |
+| 512, k 32 | 1.8 | 89% / 0% | 0.15 | 0.26 / 82 / 0.94 | 0.67 / 9 |
+| 512, k 16, target 0.015 | 20 | 60% / 8% | 0.61 | 0.78 / 61 / 0.90 | 0.78 / 9 |
+
+With the same k ratio every assembly doubles and there are still no free neurons. With the same
+absolute assembly size ~20 neurons stay free and the collision mostly disappears (pool 0.78,
+keeping its relearning advantage), but B still takes 60% of its spikes from A's old neurons.
+
+**2. Synapse-level protection** (`protect_ltp=1`, `results/protltp/`): input LTP onto a
+forgetting neuron is divided by 1 + protection weight / protect_w.
+
+| | B from A's old / free | own2_a | B ticks to criterion | pool area(all) | pool sav(C,D) |
+|---|---|---|---|---|---|
+| 256: off → on | 90% → 83% / 0% → 0% | 0.15 → 0.24 | 2129 → 2516 | 0.27 → 0.38 | 80 → 76 |
+| 512, k 16: off → on | 59% → 48% / 8% → 9% | 0.61 → 0.74 | 1604 → 1799 | 0.78 → 0.85 | 61 → 69 |
+
+B moves off A's neurons, but onto C/D neurons rather than the free ones (B's assembly is far
+larger than the ~20 free neurons). Cost: B learns 10–20% slower, end margin 0.91 → 0.88.
+Left off by default (owner decision pending).
+
+**3. Auto target_rate** (`target_rate=0` = auto: `target_frac` × k/n_hidden × on-fraction;
+default target_frac 0.72 reproduces 0.03 at k 16, n 256 exactly, verified bit-identical).
+- k = 8 dead-neuron check (3 seeds, quiet neurons at the end of 60k ticks): fixed 0.03 gave
+  14–22; auto (0.015) gives **1–3**.
+- At n 256 a lower fraction does not free neurons (target_frac 0.72 / 0.5 / 0.35: free
+  neurons 1.4 / 0.9 / 1.0; pool area(all) 0.27 / 0.30 / 0.34). Free neurons depend on the
+  assembly size relative to n_hidden (k), not on the target.
+
+**4. IDF input weighting for overlap 0.5** (`results/idf/`). Per input, a running fraction of
+presentations it was active in; factor = min(1, idf_ref / frequency).
+- `idf_mode 0` (LTP × factor, as specified): no effect (A's end margin 0.39 → 0.39,
+  area(all) 0.11 → 0.13). Shared inputs are never silent, so they still grow to w_max, only
+  later (1000 of 1100 shared synapses stay strong).
+- `idf_mode 1` (input trace × factor inside the rule, so shared inputs fall below
+  post_target and are weakened):
+
+| overlap 0.5, pool | off | mode 1, idf_ref 0.34 | mode 1, idf_ref 0.2 |
+|---|---|---|---|
+| A's end margin (phase 1) | 0.39 | 0.42 | **0.62** |
+| B reaches criterion / ticks | 5/8, 4110 | 8/8, 3515 | **8/8, 1319** |
+| B end margin / vs A's old code | 0.35 / 0.10 | 0.44 / 0.12 | **0.83 / 0.27** |
+| A on return: area(C,D) / area(all) | 0.27 / 0.11 | 0.43 / 0.21 | **0.81 / 0.63** |
+| A faded at the probe | 8/8 | 7/8 | **0/8** |
+
+  No effect at overlap 0 (pool area(all) 0.26 vs 0.27). **But with idf_ref 0.2 A is no longer
+  forgotten:** input weights stay low (mean 0.04), only ~180 synapses consolidate (vs ~1200),
+  and the never-consolidated ones are held at w_in_floor 0.03, never go dormant and keep
+  driving A's neurons (seed 1 probe: all 57 original A neurons fire, 3 dormant traces). The
+  savings numbers of that row are therefore not meaningful. IDF stays off by default.
+
+**Open decisions.** (a) protect_ltp on or off; (b) how to keep forgetting working with IDF,
+e.g. let the input floor apply only to synapses that never were part of a learned pattern, or
+make consolidation relative to the neuron's strongest synapse instead of the fixed 0.2.

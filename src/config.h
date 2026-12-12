@@ -63,6 +63,12 @@
                                          "clamp((rate_avg[pre] - input_noise) / ltd_gate,"\
                                          " 0, 1), so never-active inputs are not "        \
                                          "weakened (0 = off)")                           \
+    X(float, idf_ref,         0.0f,      "IDF weighting: input LTP * min(1, idf_ref / "   \
+                                         "input frequency), learning.h (0 = off)")      \
+    X(u32,   idf_mode,        0,         "IDF: 0 = scale LTP, 1 = scale the input's trace "\
+                                         "in the rule (shared inputs get weakened)")      \
+    X(float, idf_alpha,       0.05f,     "IDF: rate of the running input frequency "     \
+                                         "(per presentation)")                          \
     X(float, w_in_floor,      0.03f,     "never-consolidated input synapses are kept at " \
                                          "or above this weight (0 = off)")               \
     X(float, a_plus_rec,      0.010f,    "LTP rate, hidden->hidden synapses (0 = fixed)")\
@@ -74,8 +80,10 @@
     X(u32,   homeostasis,     1,         "1 = homeostasis on, 0 = off")                  \
     X(u32,   homeo_ratio,     200,       "homeostasis runs once per this many ticks "     \
                                          "(STDP runs every tick)")                       \
-    X(float, target_rate,     0.03f,     "target firing rate; keep below the budget limit "\
-                                         "k/n_hidden * present/(present+gap)")         \
+    X(float, target_rate,     0.0f,      "target firing rate (0 = auto: target_frac * "   \
+                                         "budget limit k/n_hidden * present/(present+gap))")\
+    X(float, target_frac,     0.72f,     "auto target_rate as a fraction of the budget "  \
+                                         "limit (0.72 = 0.03 at k 16, n_hidden 256)")    \
     X(float, eta_thr,         0.05f,     "threshold step: thr += eta*(rate - target)")   \
     X(float, thr_min,         0.2f,      "lowest allowed threshold")                     \
     X(float, thr_max,         5.0f,      "highest allowed threshold")                    \
@@ -89,6 +97,8 @@
                                          "1 = forgotten consolidated weight (decaying + " \
                                          "dormant; dormant_pool.h), 2 = disuse: "        \
                                          "w_peak ramped by ticks since last use")        \
+    X(u32,   protect_ltp,     0,         "1 = input LTP onto a forgetting neuron is "     \
+                                         "divided by the same factor (learning.h)")      \
     X(float, protect_floor,   0.9f,      "neurons with protection weight may not lower "  \
                                          "their threshold below this * their threshold " \
                                          "from before (0 = off)")                        \

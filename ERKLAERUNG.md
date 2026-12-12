@@ -253,6 +253,7 @@ Muster).
 | `protect_w` | Stärke des Schutzes für Neuronen, die gerade etwas vergessen | 0.5 |
 | `protect_src` | Was als „Vergessen“ zählt: 0 = nur Dachboden, 1 = dünner werdende Leitungen, 2 = nicht mehr benutzte Leitungen | 2 |
 | `protect_floor` | Untergrenze: Schwelle eines vergessenden Neurons nie unter diesem Anteil des alten Werts | 0.9 |
+| `target_rate` | Wie oft ein Neuron im Schnitt feuern soll (0 = automatisch passend zum Energie-Budget) | 0 (auto) |
 | `w_in_floor` | Mindeststärke für nie gefestigte Eingangs-Leitungen (damit neue Muster lernbar bleiben) | 0.03 |
 | `explore` | Neue Leitungen sprießen lassen (1) oder nicht (0) | 1 |
 | `pattern_overlap` | Wie sehr sich die Muster überschneiden (0 = gar nicht) | 0 |

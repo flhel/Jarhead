@@ -1,6 +1,7 @@
 #ifndef JARHEAD_LEARNING_H
 #define JARHEAD_LEARNING_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "config.h"
@@ -51,7 +52,41 @@
  * trace[pre] >= react_trace_min (pre fired within ~5 ticks), the same
  * co-activity that reactivates a dormant synapse (dormant_pool.h). A looser
  * test (any trace > 0.01) let input noise refresh unused synapses forever.
+ *
+ * Synapse-level protection (protect_ltp = 1): LTP on INPUT synapses onto a
+ * neuron is multiplied by 1 / (1 + prot_w[post] / protect_w), the factor
+ * that also slows its threshold lowering (homeostasis.h). A neuron that is
+ * forgetting a pattern learns new inputs more slowly, so free neurons win
+ * the competition for a new pattern. prot_w: per-neuron protection weight
+ * (dorm_w or forgot_w, dormant_pool.h), or NULL. idf_freq: InputIdf.freq
+ * (below), or NULL.
  */
-void learning_stdp(Network *net, const Config *cfg, uint32_t tick);
+void learning_stdp(Network *net, const Config *cfg, uint32_t tick, const float *prot_w,
+                   const float *idf_freq);
+
+/*
+ * IDF-style input weighting (idf_ref > 0), for overlapping patterns: an input
+ * that is active in many patterns tells a neuron little about WHICH pattern
+ * is on. Every input neuron keeps a running fraction of recent presentations
+ * in which it was active ("frequency", moving average with rate idf_alpha;
+ * active = at least 1/4 of the spikes a pattern input is expected to fire).
+ * The factor min(1, idf_ref / frequency) is applied in one of two ways:
+ *   idf_mode 0: LTP on the input's synapses is multiplied by it. Measured:
+ *      shared inputs are never silent, so they still grow to w_max, only later.
+ *   idf_mode 1: the input's trace in the input rule is multiplied by it, so a
+ *      shared input sits below post_target and is weakened.
+ * Inputs unique to one pattern are unaffected in both modes, so neurons tune
+ * to what is unique.
+ */
+typedef struct {
+    float    *freq;   /* per input neuron: fraction of recent presentations it was active in */
+    uint32_t *count;  /* per input neuron: spikes in the current presentation */
+    bool      was_on; /* input_on in the previous tick (detects the end of a presentation) */
+} InputIdf;
+
+bool idf_init(InputIdf *idf, uint32_t n_input);
+void idf_free(InputIdf *idf);
+/* Call every tick after network_step(); updates freq when a presentation ends. */
+void idf_observe(InputIdf *idf, const Network *net, const Config *cfg, bool input_on);
 
 #endif

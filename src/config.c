@@ -170,6 +170,12 @@ bool config_validate(const Config *c, FILE *err) {
                 "protect_src must be 0, 1 or 2, protect_ramp > 0");
     ok &= check(c->ltd_gate >= 0.0f && c->w_in_floor >= 0.0f && c->w_in_floor < c->w_max, err,
                 "ltd_gate must be >= 0, w_in_floor in [0, w_max)");
+    ok &= check(c->protect_ltp <= 1, err, "protect_ltp must be 0 or 1");
+    ok &= check(c->idf_ref >= 0.0f && c->idf_alpha > 0.0f && c->idf_alpha <= 1.0f, err,
+                "idf_ref must be >= 0, idf_alpha in (0, 1]");
+    ok &= check(c->idf_mode <= 1, err, "idf_mode must be 0 or 1");
+    ok &= check(c->target_rate >= 0.0f && c->target_frac > 0.0f && c->target_frac < 1.0f, err,
+                "target_rate must be >= 0 (0 = auto), target_frac in (0, 1)");
     ok &= check(c->protect_floor >= 0.0f && c->protect_floor <= 1.0f, err,
                 "protect_floor must be in [0, 1]");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");

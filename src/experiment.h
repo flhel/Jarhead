@@ -149,6 +149,6 @@ void experiment_print_summary(const Experiment *ex, Network *net, const Config *
 /* A/B/A result (protocol 1): criterion, probe, code preservation; also one
  * machine-readable "RESULT," line for aggregating seeds. */
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
-                          uint32_t unprot_probe, uint32_t prot_probe, const double b_share[3]);
+                          uint32_t unprot_probe, uint32_t prot_probe, const double b_share[4]);
 
 #endif
