@@ -443,9 +443,146 @@ is minor in both (37 vs 45). A's input weight even falls further with IDF (to 31
 - Only more time works: at 5× the A–F gap closes (0.01, fadN 2/4). Cost of the long phase 2:
   ~11 noise reactivations per run (0 at 2×) and only ~31 of 512 neurons unprotected (~80 at 2×).
 
+> **Correction ([R8]):** the explanation below was tested with unique-inputs-only probes and is
+> wrong: on the same scale IDF keeps far more of A (gap 0.77 vs 0.07).
+
 **Likely explanation (not yet tested):** without IDF, A's response is dominated by the shared
 inputs, so once A's own weights are gone A looks like C and D and its margin drops even below
 F's. With IDF the shared inputs are weak, so the response to any pattern is driven by its
 unique inputs: even the never-learned F scores 0.36, and A's weakened but not yet erased
 unique-input weights keep it above that for a long time. The forgetting process is the same;
 the margin scale is different.
+
+---
+
+## 2026-12-12 — v1 result, IDF fade criteria, input-only protection
+
+All runs `--preset=main512`, phase 2 at 2× (`--p2_presentations=160`), 8 seeds
+(`results/v1/`).
+
+### The v1 savings result (overlap 0.5, no IDF)
+
+Command: `Jarhead --preset=main512 --protocol=1 --pattern_overlap=0.5 --p2_presentations=160
+--forget_mode={2,1}`.
+
+| | pool | delete |
+|---|---|---|
+| A forgotten at the probe (novel test fadN / old test fad) | 8/8 / 8/8 | 8/8 / 8/8 |
+| A reaches the criterion in phase 3 (vs C, D) | **8/8** | **0/8** |
+| savings vs C, D (t1 / t3) | 5.6 ± 3.7 | — (never reached) |
+| cos_ref (code preservation) | 0.81 | 0.65 |
+| area(C, D) / area(all) on return | 0.44 / 0.31 | 0.27 / 0.26 |
+| free neurons after phase 1 | 122 | 121 |
+| B's spikes from A's old / free neurons | 41% / 29% | 40% / 28% |
+
+With patterns that share half their inputs and a phase 2 long enough for A to be forgotten by
+the novel-pattern test, the dormant pool brings A back with its original code in every run,
+while deleting forgotten synapses never relearns A within the 100 return presentations. This
+is the clean savings result for v1. A-vs-B separation stays low in both (0.31 / 0.26): at
+overlap 0.5 without IDF the network does not separate A from B well.
+
+**IDF** is documented as a separation improvement (A-vs-B 0.31 → 0.72 at 2×, [R5]–[R7]). Its
+forgetting cannot be measured with the margin test: with IDF even the never-learned F scores
+~0.36, and A stays above F up to ~5× phase 2 [R7].
+
+### Fade criteria for IDF (option 2)
+
+Per run, three fade tests: margin vs F (fadN), weight (A-input weight onto A's original
+neurons at the probe < 40% of its value at the start of phase 2, from the weight audit), and
+cos (A's probe vs A's original response, cosp_a, <= F's end vs start response, cos_f).
+
+| overlap 0.5, 2× | margin test | weight test (w1/w0) | cos test (A / F) | t3 (ticks to relearn) |
+|---|---|---|---|---|
+| plain, pool | 8/8 faded | 0/8 (0.57–0.62) | 8/8 (0.65 / 0.84) | 300–2160 |
+| plain, delete | 8/8 | 0/8 (0.58–0.63) | 8/8 | never |
+| IDF, pool | 0/8 | 8/8 (0.30–0.33) | 0/8 (0.73 / 0.64) | 10–60 |
+| IDF, delete | 0/8 | 8/8 (0.30–0.35) | 0/8 | 10–210 |
+
+The weight test disagrees with the behaviour in both directions: it calls plain A "not
+forgotten" although delete then never relearns it, and IDF A "forgotten" although even delete
+relearns it within 10–210 ticks. Weight loss is not a usable proxy for forgetting, so the
+weight-based savings run is **inconclusive**; per the plan, IDF savings fall back to a 6×
+phase 2 (below, when done).
+
+### Do recurrent synapses count toward protection? Yes.
+
+The protection weight summed every consolidated synapse onto a neuron, including recurrent
+(hidden → hidden) ones and their dormant traces. New flag `protect_in_only=1` counts input
+synapses only (pool, 2×):
+
+| | unprotected at probe | area(all) | savings vs C,D | B from A's old / forgetting |
+|---|---|---|---|---|
+| overlap 0: all synapses → inputs only | 180 → 356 | 0.79 → 0.79 | 84 → 84 | 63% / 92% → 65% / 66% |
+| overlap 0.5: all synapses → inputs only | 202 → 415 | 0.31 → 0.32 | 5.6 → 6.8 | 41% / 71% → 42% / 41% |
+
+Counting inputs only roughly doubles the unprotected neurons and changes nothing else: the
+recurrent synapses inflated the "protected" count without protecting anything. Left off by
+default pending the owner's decision.
+
+### Unique-inputs-only probes: does IDF only change the scale? No.
+
+`--probe_unique=1` adds frozen probes of A and F with their shared inputs removed, at the start
+and end of phase 2, and computes their margins like A's probe (`results/uniq/`, pool, 2×,
+8 seeds):
+
+| | full patterns: A / F | unique inputs only: A / F | unique-only gap A − F | A > F |
+|---|---|---|---|---|
+| plain | 0.05 / 0.23 | 0.02 / −0.04 | 0.07 ± 0.14 | 6/8 |
+| IDF | 0.58 / 0.36 | 0.58 / −0.19 | **0.77 ± 0.15** | 8/8 |
+
+On the same scale (no shared inputs) IDF keeps far more of A than plain does. The explanation
+from [R7] ("same forgetting, only a different margin scale") is **wrong**: with IDF, A's code
+lives in its unique inputs, which B does not use, and that part of A survives phase 2 even
+though the total A-input weight falls to ~31%.
+
+### IDF savings at 6× phase 2 (fallback; `results/idf6x/`, 8 seeds)
+
+| IDF, phase 2 6× (480) | pool | delete |
+|---|---|---|
+| A faded (novel test, vs C,D / vs all) | 7/8 / 3/8 | 3/8 / 0/8 |
+| savings vs C, D | 68 ± 19 | 16 ± 3 |
+| cos_ref | 0.80 | 0.46 |
+| area(C,D) / area(all) | 0.81 / 0.68 | 0.69 / 0.69 |
+| noise reactivations in phase 2 | 13 ± 10 | 0 |
+| unprotected neurons at probe | 16 | 365 |
+
+With the pool, A is forgotten in 7 of 8 runs by the novel test and comes back about 4× faster
+than with delete, with its original code (cos_ref 0.80 vs 0.46). Caveat: with delete, A faded
+in only 3 of 8 runs, so the delete side is not fully forgotten, which would make delete look
+*better*, not worse. Cost of the long phase 2 with the pool: ~13 noise reactivations per run
+and almost no unprotected neurons left (16 of 512).
+
+---
+
+## 2026-12-12 — Ablation table (main512)
+
+`scripts/ablation.sh`: `--preset=main512 --p2_presentations=160 --forget_mode=2`, no IDF, one
+mechanism changed per row, overlap 0 and 0.5, 8 seeds (`results/ablation/`). Savings marked
+"(—)" are not valid because A had not been forgotten (fadN 0) or never learned.
+
+| row | ov 0: savings vs C,D | ov 0: area(C,D) / area(all) | ov 0: cos_ref | ov 0.5: savings vs C,D | ov 0.5: area(C,D) / area(all) | ov 0.5: fadN | notes |
+|---|---|---|---|---|---|---|---|
+| full | 84 | 0.94 / 0.79 | 0.91 | 5.6 | 0.44 / 0.31 | 8/8 | |
+| no budget (k 0) | 47 | 0.72 / 0.54 | 0.86 | (—) | 0.06 / 0.01 | 8/8 | ov 0.5: nothing is learned (A's own margin 0.04) |
+| no homeostasis | 87 | 0.93 / **0.49** | 0.96 | 15 | 0.54 / 0.25 | 8/8 | ov 0: A–B separation collapses (rch(all) 0/8) |
+| no pool (delete) | **1.0** | 0.55 / 0.54 | **0.17** | **never (0/8)** | 0.27 / 0.26 | 8/8 | |
+| no shadow trigger | 8.8 | 0.85 / 0.58 | 0.65 | (—) | 0.46 / 0.30 | **0/8** | 964 / 360 noise reactivations in phase 2 |
+| no protection | 82 | 0.94 / 0.80 | 0.89 | 6.7 | 0.44 / 0.31 | 8/8 | no measurable effect |
+| plus IDF | 81 | 0.94 / 0.79 | 0.90 | (—) | 0.84 / 0.71 | 0/8 | ov 0.5: separation, but no forgetting at 2× |
+
+What each mechanism does in main512:
+- **Dormant pool:** the savings mechanism. Without it, A has no savings at overlap 0 (1.0)
+  and is never relearned at overlap 0.5; its original code is lost (cos_ref 0.17 / 0.65).
+- **Shadow trigger:** essential for the pool. Reactivating on post spikes instead lets noise
+  reactivate A's traces hundreds of times during phase 2 (964 / 360), so A is not forgotten
+  properly and savings drop (84 → 8.8 at overlap 0).
+- **Energy budget:** needed for learning at all. Without it A learns slower and less
+  selectively at overlap 0, and at overlap 0.5 nothing is learned.
+- **Homeostasis:** keeps A and B separable at overlap 0 (area(all) 0.79 vs 0.49 without). At
+  overlap 0.5 switching it off slightly *raises* savings (5.6 → 15) and A's selectivity, with
+  a few noise reactivations (3.4).
+- **Protection** (disuse protection + threshold floor): **no measurable effect** in main512 at
+  either overlap (all columns within noise). It was developed in the 256-neuron network when B
+  was not yet learnable ([R1]–[R3]); with free neurons and a learnable B it no longer matters.
+- **IDF:** no effect at overlap 0; at overlap 0.5 it is a large separation improvement whose
+  forgetting needs a much longer phase 2 (see the 6× run above).

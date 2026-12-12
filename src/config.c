@@ -229,7 +229,7 @@ bool config_validate(const Config *c, FILE *err) {
                 "protect_floor must be in [0, 1]");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");
     ok &= check(c->protocol <= 1, err, "protocol must be 0 or 1");
-    ok &= check(c->novel_probe <= 1, err, "novel_probe must be 0 or 1");
+    ok &= check(c->novel_probe <= 1 && c->probe_unique <= 1, err, "novel_probe and probe_unique must be 0 or 1");
     ok &= check(c->protocol == 0 || (c->n_patterns == 4 && c->p1_presentations > 0 &&
                                       c->p2_presentations > 0 && c->p3_presentations > 0), err,
                 "protocol 1 needs n_patterns = 4 and non-empty phases");

@@ -34,12 +34,22 @@ static bool make_patterns(Experiment *ex, const Config *cfg, Rng *rng) {
         for (uint32_t i = 0; i < S; i++) row[idx[i]] = 1;
         for (uint32_t i = 0; i < K - S; i++) row[idx[next++]] = 1;
     }
-    /* Novel pattern F (row n_patterns): same shared inputs, next unused unique
-     * inputs. Only filled if they fit (experiment_novel_fits). */
-    if (ex->novel_idx[0] != UINT32_MAX) {
-        uint8_t *row = &ex->patterns[(size_t)ex->n_patterns * n];
-        for (uint32_t i = 0; i < S; i++) row[idx[i]] = 1;
-        for (uint32_t i = 0; i < K - S; i++) row[idx[next++]] = 1;
+    /* Control patterns (rows n_patterns + kind, see experiment.h), only if used.
+     * F: same shared inputs, next unused unique inputs (they fit:
+     * experiment_novel_fits). A and F unique-only: their unique inputs alone. */
+    uint8_t *row_f = &ex->patterns[(size_t)(ex->n_patterns + CTRL_F) * n];
+    if (ex->ctrl_idx[CTRL_F][0] != UINT32_MAX) {
+        for (uint32_t i = 0; i < S; i++) row_f[idx[i]] = 1;
+        for (uint32_t i = 0; i < K - S; i++) row_f[idx[next++]] = 1;
+    }
+    if (ex->ctrl_idx[CTRL_AU][0] != UINT32_MAX) {
+        uint8_t *row_au = &ex->patterns[(size_t)(ex->n_patterns + CTRL_AU) * n];
+        uint8_t *row_fu = &ex->patterns[(size_t)(ex->n_patterns + CTRL_FU) * n];
+        for (uint32_t i = 0; i < n; i++) {
+            row_au[i] = ex->patterns[i]; /* row 0 = A */
+            row_fu[i] = row_f[i];
+        }
+        for (uint32_t i = 0; i < S; i++) row_au[idx[i]] = row_fu[idx[i]] = 0; /* drop shared */
     }
     free(idx);
     return true;
@@ -87,6 +97,11 @@ bool experiment_novel_fits(const Config *cfg) {
     return (uint64_t)S + (uint64_t)(cfg->n_patterns + 1) * (K - S) <= cfg->n_input;
 }
 
+uint32_t experiment_ctrl_probes(const Config *cfg) {
+    if (!cfg->probe || !experiment_novel_fits(cfg)) return 0;
+    return cfg->probe_unique ? 6u : 2u;
+}
+
 bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
     *ex = (Experiment){0};
     ex->n_patterns = cfg->n_patterns;
@@ -102,17 +117,28 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
     ex->win_len = 5 * ex->n_patterns;
     size_t nh = ex->n_hidden, P = ex->n_patterns;
 
-    /* Novel probes of F: first presentation of phase 2 and the one before A's
-     * probe (main.c lengthened phase 2 by these two). */
-    ex->novel_idx[0] = ex->novel_idx[1] = UINT32_MAX;
-    ex->novel_margin[0] = ex->novel_margin[1] = -2.0;
-    ex->novel_cos = -1.0;
-    if (experiment_novel_fits(cfg) && cfg->probe && cfg->withhold_to >= cfg->withhold_from + 3) {
-        ex->novel_idx[0] = cfg->withhold_from;
-        ex->novel_idx[1] = cfg->withhold_to - 2;
+    /* Control probes (experiment.h). main.c lengthened phase 2 by
+     * experiment_ctrl_probes() presentations: phase 2 starts with F1 [AU1, FU1]
+     * and ends with [AU2, FU2] F2, then A's probe. */
+    for (int k = 0; k < N_CTRL; k++) {
+        ex->ctrl_idx[k][0] = ex->ctrl_idx[k][1] = UINT32_MAX;
+        ex->ctrl_margin[k][0] = ex->ctrl_margin[k][1] = -2.0;
+        ex->ctrl_cos[k] = -1.0;
     }
-    ex->patterns   = calloc((P + 1) * ex->n_input, 1); /* + row for F */
-    ex->novel_ref  = calloc(nh, sizeof *ex->novel_ref);
+    uint32_t n_ctrl = experiment_ctrl_probes(cfg);
+    if (n_ctrl > 0 && cfg->withhold_to >= cfg->withhold_from + n_ctrl + 1) {
+        uint32_t w = cfg->withhold_from, t = cfg->withhold_to;
+        ex->ctrl_idx[CTRL_F][0] = w;
+        ex->ctrl_idx[CTRL_F][1] = t - 2;
+        if (n_ctrl == 6) {
+            ex->ctrl_idx[CTRL_AU][0] = w + 1;
+            ex->ctrl_idx[CTRL_FU][0] = w + 2;
+            ex->ctrl_idx[CTRL_AU][1] = t - 4;
+            ex->ctrl_idx[CTRL_FU][1] = t - 3;
+        }
+    }
+    ex->patterns   = calloc((P + N_CTRL) * ex->n_input, 1); /* + rows for the control patterns */
+    ex->ctrl_ref   = calloc(N_CTRL * nh, sizeof *ex->ctrl_ref);
     ex->silence    = calloc(ex->n_input, 1);
     ex->schedule   = calloc(ex->n_schedule, sizeof *ex->schedule);
     ex->count      = calloc(nh, sizeof *ex->count);
@@ -143,7 +169,7 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
         !ex->last_set || !ex->has_set || !ex->last_count || !ex->ref_a || !ex->orig_a ||
         !ex->last_eval_count || !ex->chk[0] || !ex->chk[1] ||
         !ex->resp || !ex->resp_n ||
-        !ex->pref || !ex->si || !ex->windows || !ex->results || !ex->novel_ref ||
+        !ex->pref || !ex->si || !ex->windows || !ex->results || !ex->ctrl_ref ||
         !make_patterns(ex, cfg, rng)) {
         experiment_free(ex);
         return false;
@@ -166,12 +192,16 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
     uint32_t cycle_len = 0, cycle_pos = 0;
     int last_phase = -1;
     for (uint32_t i = 0; i < ex->n_schedule; i++) {
-        /* Frozen probes of F take an extra slot and do not use up the cycle,
+        /* Frozen control probes take extra slots and do not use up the cycle,
          * so B, C and D are shown as often as without them. */
-        if (i == ex->novel_idx[0] || i == ex->novel_idx[1]) {
-            ex->schedule[i] = (uint32_t)P;
-            continue;
+        bool ctrl = false;
+        for (int k = 0; k < N_CTRL; k++) {
+            if (i == ex->ctrl_idx[k][0] || i == ex->ctrl_idx[k][1]) {
+                ex->schedule[i] = (uint32_t)(P + (size_t)k);
+                ctrl = true;
+            }
         }
+        if (ctrl) continue;
         int phase = 0;
         if (cfg->protocol == 1) phase = i < cfg->withhold_from ? 0 : (i < cfg->withhold_to ? 1 : 2);
         if (cycle_pos == cycle_len || phase != last_phase) {
@@ -219,7 +249,7 @@ void experiment_free(Experiment *ex) {
     free(ex->si);
     free(ex->windows);
     free(ex->results);
-    free(ex->novel_ref);
+    free(ex->ctrl_ref);
     *ex = (Experiment){0};
 }
 
@@ -286,35 +316,34 @@ static void close_window(Experiment *ex, uint32_t end_presentation) {
     ex->windows[ex->n_windows++] = w;
 }
 
-/* Evaluates the presentation that just ended (pattern p) against the stored
- * response sets / count vectors, then stores its own as p's latest. */
-/* Frozen probe of the novel pattern F (see experiment.h): stores F's counts
- * at its first probe, computes F's margin at its second. Touches none of the
+/* Frozen control probe of kind k (experiment.h): stores the counts at the
+ * first probe, computes the margin at the second. Touches none of the
  * per-pattern state (response sets, windows), like the A probe. */
-static PresentationResult *evaluate_novel(Experiment *ex, uint32_t tick) {
+static PresentationResult *evaluate_ctrl(Experiment *ex, int k, uint32_t tick) {
     uint32_t nh = ex->n_hidden;
-    PresentationResult r = {.index = ex->n_results, .pattern = ex->n_patterns, .tick_end = tick,
-                            .consistency = -1.0, .separation = -1.0, .recognized = -1,
-                            .cos_same = -1.0, .cos_diff = -1.0, .cos_other_max = -1.0,
-                            .cos_ref = -1.0, .recognized_cos = -1, .margin = -2.0,
-                            .margin_dist = -2.0, .novel = 1};
+    uint32_t *ref = &ex->ctrl_ref[(size_t)k * nh];
+    PresentationResult r = {.index = ex->n_results, .pattern = ex->n_patterns + (uint32_t)k,
+                            .tick_end = tick, .consistency = -1.0, .separation = -1.0,
+                            .recognized = -1, .cos_same = -1.0, .cos_diff = -1.0,
+                            .cos_other_max = -1.0, .cos_ref = -1.0, .recognized_cos = -1,
+                            .margin = -2.0, .margin_dist = -2.0, .novel = k + 1};
     for (uint32_t i = 0; i < nh; i++) {
         r.hidden_spikes += ex->count[i];
         r.distinct += ex->count[i] > 0;
     }
-    if (r.index == ex->novel_idx[0]) {
-        for (uint32_t i = 0; i < nh; i++) ex->novel_ref[i] = ex->count[i];
+    if (r.index == ex->ctrl_idx[k][0]) {
+        for (uint32_t i = 0; i < nh; i++) ref[i] = ex->count[i];
     } else {
-        double same = cosine(ex->count, ex->novel_ref, nh), best_d = -1.0, best_a = -1.0;
+        double same = cosine(ex->count, ref, nh), best_d = -1.0, best_a = -1.0;
         for (uint32_t q = 0; q < ex->n_patterns; q++) {
             if (!ex->has_set[q]) continue;
             double c = cosine(ex->count, &ex->last_count[(size_t)q * nh], nh);
             if (c > best_a) best_a = c;
             if (q >= 2 && c > best_d) best_d = c; /* distractors C, D */
         }
-        r.cos_same = ex->novel_cos = same;
-        if (best_d >= 0) r.margin_dist = ex->novel_margin[0] = same - best_d;
-        if (best_a >= 0) r.margin = ex->novel_margin[1] = same - best_a;
+        r.cos_same = ex->ctrl_cos[k] = same;
+        if (best_d >= 0) r.margin_dist = ex->ctrl_margin[k][0] = same - best_d;
+        if (best_a >= 0) r.margin = ex->ctrl_margin[k][1] = same - best_a;
     }
     for (uint32_t i = 0; i < nh; i++) ex->count[i] = 0;
     if (ex->n_results >= ex->n_schedule) return NULL;
@@ -322,8 +351,10 @@ static PresentationResult *evaluate_novel(Experiment *ex, uint32_t tick) {
     return &ex->results[ex->n_results++];
 }
 
+/* Evaluates the presentation that just ended (pattern p) against the stored
+ * response sets / count vectors, then stores its own as p's latest. */
 static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
-    if (p == ex->n_patterns) return evaluate_novel(ex, tick);
+    if (p >= ex->n_patterns) return evaluate_ctrl(ex, (int)(p - ex->n_patterns), tick);
     uint32_t nh = ex->n_hidden, P = ex->n_patterns;
     PresentationResult r = {.index = ex->n_results, .pattern = p, .tick_end = tick,
                             .consistency = -1.0, .separation = -1.0, .recognized = -1,
@@ -633,7 +664,10 @@ bool experiment_is_probe(const Experiment *ex, const Config *cfg, uint32_t tick)
     if (ex->probe_index == UINT32_MAX) return false;
     uint32_t period = cfg->present_ticks + cfg->gap_ticks;
     uint32_t pres = tick / period;
-    return pres == ex->probe_index || pres == ex->novel_idx[0] || pres == ex->novel_idx[1];
+    if (pres == ex->probe_index) return true;
+    for (int k = 0; k < N_CTRL; k++)
+        if (pres == ex->ctrl_idx[k][0] || pres == ex->ctrl_idx[k][1]) return true;
+    return false;
 }
 
 /* Result of the criterion for one margin version (see experiment.h). */
@@ -773,12 +807,12 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
     printf("    probe margin (faded if < target): %+5.2f %-12s     %+5.2f %s\n",
            cr[0].probe, cr[0].probe < cr[0].target ? "(faded)" : "(NOT faded)",
            cr[1].probe, cr[1].probe < cr[1].target ? "(faded)" : "(NOT faded)");
-    if (ex->novel_margin[0] > -1.5) {
+    if (ex->ctrl_margin[CTRL_F][0] > -1.5) {
         /* Primary fade test: A's probe margin at or below the margin of the
          * never-learned pattern F over the same time gap (experiment.h). */
         printf("    novel pattern F margin (faded if A <= F): %+5.2f %-12s     %+5.2f %s\n",
-               ex->novel_margin[0], cr[0].probe <= ex->novel_margin[0] ? "(faded)" : "(NOT faded)",
-               ex->novel_margin[1], cr[1].probe <= ex->novel_margin[1] ? "(faded)" : "(NOT faded)");
+               ex->ctrl_margin[CTRL_F][0], cr[0].probe <= ex->ctrl_margin[CTRL_F][0] ? "(faded)" : "(NOT faded)",
+               ex->ctrl_margin[CTRL_F][1], cr[1].probe <= ex->ctrl_margin[CTRL_F][1] ? "(faded)" : "(NOT faded)");
     }
     printf("    phase 3: presentations / ticks:  %4d / %-6d          %4d / %-6d   (-1 = not reached)\n",
            cr[0].n3, cr[0].t3, cr[1].n3, cr[1].t3);
@@ -808,10 +842,12 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
                suffix[v], cr[v].own, suffix[v], cr[v].n1, suffix[v], cr[v].t1, suffix[v], cr[v].n3,
                suffix[v], cr[v].t3, suffix[v], cr[v].probe, suffix[v], cr[v].target, suffix[v], cr[v].auc);
     }
-    printf(",novel_d=%.3f,novel_a=%.3f", ex->novel_margin[0], ex->novel_margin[1]);
+    printf(",novel_d=%.3f,novel_a=%.3f", ex->ctrl_margin[CTRL_F][0], ex->ctrl_margin[CTRL_F][1]);
     /* cos-based fade test: A's probe vs its original response (cos_ref) against
-     * F's end vs its start (novel_cos); -1 = undefined */
-    printf(",cosp_a=%.3f,cos_f=%.3f", probe ? probe->cos_ref : -1.0, ex->novel_cos);
+     * F's end vs its start (ctrl_cos); -1 = undefined */
+    printf(",cosp_a=%.3f,cos_f=%.3f", probe ? probe->cos_ref : -1.0, ex->ctrl_cos[CTRL_F]);
+    /* unique-inputs-only probes (probe_unique): margins vs C, D; < -1.5 = off */
+    printf(",uniq_a=%.3f,uniq_f=%.3f", ex->ctrl_margin[CTRL_AU][0], ex->ctrl_margin[CTRL_FU][0]);
     printf(",n2_d=%d,t2_d=%d,lrn1_d=%.3f,lrn2_d=%.3f,own2_d=%.3f,own2_a=%.3f", n2_crit, t2_crit, lrn1,
            lrn2, own2_d, own2_a);
     printf(",n_free=%.0f,b_from_a=%.3f,b_from_free=%.3f,b_from_prot=%.3f", diag->n_free, diag->b_from_a,

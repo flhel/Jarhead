@@ -178,6 +178,8 @@
     X(u32,   novel_probe,     1,         "A/B/A: 2 frozen probes of a never-learned "     \
                                          "pattern F (start/end of phase 2) as the level "\
                                          "of 'forgotten'; needs room for F's inputs")    \
+    X(u32,   probe_unique,    0,         "A/B/A: also probe A and F with their shared "   \
+                                         "inputs removed (4 more frozen probes)")        \
     X(float, crit_frac,       0.8f,      "criterion: margin >= crit_frac * A's own margin "\
                                          "at the end of phase 1 (self-calibrating) ...")\
     X(u32,   crit_check_ticks, 10,       "margin checked every this many ticks within "  \

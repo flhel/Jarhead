@@ -124,6 +124,25 @@ Bei klar getrennten Mustern (8 Durchläufe mit verschiedenen Zufallszahlen):
   ersten Mal, und nur ein Drittel des alten Teams macht wieder mit.
 - **Pool und „Nichts“** halten den alten Code gleich gut (Gleichstand).
 
+### Das Hauptergebnis (Version 1)
+
+Der sauberste Test ist inzwischen dieser: 512 innere Neuronen (`main512`), Muster, die sich die
+Hälfte ihrer Eingänge teilen, und eine doppelt so lange Phase 2. So ist A beim Test wirklich
+vergessen – es wird nicht besser erkannt als ein Muster F, das das Netz nie gelernt hat.
+
+- **Mit Dachboden:** A wird in Phase 3 in **8 von 8** Durchläufen wieder sicher erkannt, im
+  Schnitt rund 5-mal schneller als beim ersten Lernen, und überwiegend vom alten Team.
+- **Mit Löschen:** A wird in **0 von 8** Durchläufen wieder sicher erkannt – in den 100
+  Präsentationen von Phase 3 schafft es das Netz nie.
+
+Das ist genau der „Savings“-Effekt aus der Forschungsfrage: Vergessenes, aber auf dem Dachboden
+Aufbewahrtes lernt sich schneller wieder.
+
+IDF (gemeinsame Eingänge weniger zählen lassen) trennt A und B viel besser. Ob A damit
+vergessen wird, lässt sich mit unserem Test aber nicht sauber messen – mit IDF sieht sogar das
+nie gelernte F schon recht „wiedererkannt“ aus. Deshalb gehört IDF in Version 1 nicht zum
+Hauptergebnis.
+
 ## Das offene Problem: der A/B-Zusammenstoß
 
 Während A fehlt, sind A’s Neuronen arbeitslos. Die Homöostase senkt ihre Schwellen, und B

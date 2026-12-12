@@ -301,9 +301,9 @@ int main(int argc, char **argv) {
          * headers are written, so they document the effective values. */
         cfg.withhold_from = cfg.p1_presentations;
         cfg.withhold_to = cfg.p1_presentations + cfg.p2_presentations;
-        /* Two extra frozen presentations of the novel pattern F in phase 2
-         * (experiment.h), so B, C and D are shown as often as without them. */
-        if (cfg.probe && experiment_novel_fits(&cfg)) cfg.withhold_to += 2;
+        /* Extra frozen control probes in phase 2 (F, optionally unique-only A/F;
+         * experiment.h), so B, C and D are shown as often as without them. */
+        cfg.withhold_to += experiment_ctrl_probes(&cfg);
         cfg.n_ticks = (cfg.withhold_to + cfg.p3_presentations) * (cfg.present_ticks + cfg.gap_ticks);
     }
     /* Auto target rate (target_rate = 0): a fixed fraction of the highest rate

@@ -73,8 +73,11 @@ typedef struct {
     /* Filled by main.c (not by experiment_observe), < 0 if undefined: */
     double   thr_a;        /* mean threshold of A's original assembly */
     double   prot_a;       /* mean protection weight of A's original assembly (main.c) */
-    int      novel;        /* 1 = frozen probe of the never-learned pattern F */
+    int      novel;        /* frozen control probe: 0 = no, 1 = F, 2 = A unique-only, 3 = F unique-only */
 } PresentationResult;
+
+/* Kinds of control probe (Experiment.ctrl_*). */
+enum { CTRL_F, CTRL_AU, CTRL_FU, N_CTRL };
 
 /* One closed assembly window (5 cycles). */
 typedef struct {
@@ -106,17 +109,20 @@ typedef struct {
     uint8_t *orig_a;     /* per hidden neuron: 1 = selective A neuron (pref A, SI > 0.5)
                             at A's last presentation before the withhold window */
     uint32_t probe_index; /* presentation shown as frozen A probe, or UINT32_MAX */
-    /* Novel-pattern control (novel_probe, A/B/A): a pattern F (row n_patterns of
-     * patterns[]) that is never shown for learning, only as two frozen probes:
-     * at the start of phase 2 (novel_idx[0]) and just before A's probe
-     * (novel_idx[1]). F's margin = cos(F now, F at the start of phase 2) - max
-     * cos(F now, other patterns' last responses), i.e. the same measure as A's
-     * probe margin over the same time gap, but for a pattern never learned:
-     * the level of "forgotten". UINT32_MAX = no F (off, or no room for F's inputs). */
-    uint32_t novel_idx[2];
-    uint32_t *novel_ref;     /* F's counts at its first probe */
-    double   novel_margin[2]; /* F's margin at the second probe: [0] vs C, D; [1] vs all; < -1.5 undefined */
-    double   novel_cos;       /* cos(F at the second probe, F at the first); < 0 undefined */
+    /* Control probes (A/B/A): frozen presentations of extra patterns, each shown
+     * twice in phase 2 (first and second probe) and judged like A's probe:
+     *   margin = cos(second, first) - max cos(second, other patterns' last response)
+     *   CTRL_F  (novel_probe): the never-learned pattern F; its margin over the
+     *           same time gap as A's is the level of "forgotten" (fadN).
+     *   CTRL_AU, CTRL_FU (probe_unique): A and F with their shared inputs
+     *           removed (unique inputs only), to compare A and F on a scale where
+     *           shared inputs cannot dominate the response.
+     * Kind k uses pattern row n_patterns + k and schedule value n_patterns + k.
+     * Phase 2 layout: F1, [AU1, FU1,] ... B/C/D ..., [AU2, FU2,] F2, A probe. */
+    uint32_t ctrl_idx[N_CTRL][2];   /* presentation of first / second probe; UINT32_MAX = none */
+    uint32_t *ctrl_ref;             /* N_CTRL rows of n_hidden: counts at the first probe */
+    double   ctrl_margin[N_CTRL][2]; /* at the second probe: [0] vs C, D; [1] vs all; < -1.5 undefined */
+    double   ctrl_cos[N_CTRL];      /* cos(second, first); < 0 undefined */
     /* A/B/A criterion (evaluated after the run, experiment_print_aba):
      * during every A (and B) presentation the margin of the counts accumulated so far
      * is recorded at checkpoints every crit_check ticks, in two versions:
@@ -178,8 +184,11 @@ typedef struct {
  * machine-readable "RESULT," line for aggregating seeds. */
 /* True if the novel pattern F is used: protocol 1, novel_probe on, and F's
  * unique inputs fit next to the other patterns' (needs pattern_overlap > 0
- * with the default sizes). main.c lengthens phase 2 by its 2 probes. */
+ * with the default sizes). */
 bool experiment_novel_fits(const Config *cfg);
+/* Number of frozen control probes added to phase 2: 0 (no F), 2 (F only) or
+ * 6 (F + unique-only A and F, probe_unique). main.c lengthens phase 2 by it. */
+uint32_t experiment_ctrl_probes(const Config *cfg);
 
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
                           uint32_t unprot_probe, uint32_t prot_probe, const AbaDiag *diag);

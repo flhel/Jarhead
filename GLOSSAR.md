@@ -21,6 +21,7 @@ Verweise auf Experimente nennen den Abschnitt in `RESULTS.md`:
 | **[R6]** | „Novel-pattern fade test, phase-2 length and input floor under IDF“ |
 | **[R7]** | „What keeps A alive under IDF“ |
 | **[R8]** | „v1 result, IDF fade criteria, input-only protection“ |
+| **[R9]** | „Ablation table (main512)“ |
 
 Ältere Messungen (Schritte 1–5b, vor `RESULTS.md`) stehen als Kommentar direkt im Code;
 dann ist die Datei angegeben.
@@ -522,7 +523,7 @@ Zwei weitere Arten zu prüfen, ob A vergessen ist, ohne die Margin: **Gewicht** 
 Eingangsgewicht auf A’s Neuronen ist beim Test unter 40 % seines Werts am Anfang von Phase 2
 gefallen; **Kosinus** – A’s Test-Antwort ähnelt A’s alter Antwort (`cosp_a`, das ist
 cos_ref beim Test) nicht mehr als F’s Endantwort seiner eigenen Anfangsantwort (`cos_f`).
-- **Im Code:** `src/main.c` (Gewichts-Buchhaltung), `src/experiment.c` – `experiment_print_aba()`, `evaluate_novel()`.
+- **Im Code:** `src/main.c` (Gewichts-Buchhaltung), `src/experiment.c` – `experiment_print_aba()`, `evaluate_ctrl()`.
 - **Warum / Beleg:** Mit IDF ist der Margin-Test als Vergessens-Maß ungeeignet [R7]; Messung: [R8].
 
 ### Kosinus-Ähnlichkeit (cosine)
@@ -551,6 +552,14 @@ Läufen A in Phase 3 das Kriterium erreichte; `rch2` = dasselbe für B in Phase 
 - **Im Code:** `scripts/aba_agg.awk`, `scripts/b_agg.awk`.
 - **Warum / Beleg:** Ist A nicht vergessen, sind Ersparnis-Zahlen bedeutungslos (so bei `ltd_gate` [R3] und IDF [R4], [R5]). Der alte Maßstab war zu großzügig: Bei Überlappung 0.5 meldete er 8/8 vergessen, der neue 0/8 [R6].
 
+### Nur-eigene-Eingänge-Test (probe_unique)
+Zusätzlich zu F werden A und F noch einmal *ohne* ihre gemeinsamen Eingänge gezeigt (nur die
+eigenen Eingänge), je am Anfang und Ende von Phase 2, eingefroren. So kann man A und F auf
+einer Skala vergleichen, auf der die gemeinsamen Eingänge die Antwort nicht dominieren.
+- **Einstellung:** `--probe_unique` (0 = aus; 4 weitere eingefrorene Präsentationen, nur mit F).
+- **Im Code:** `src/experiment.c` – `evaluate_ctrl()` (Arten `CTRL_AU`, `CTRL_FU`), `make_patterns()`; RESULT-Felder `uniq_a`, `uniq_f`.
+- **Warum / Beleg:** Prüft, ob IDF A nur auf einer anderen Skala misst oder A wirklich besser behält [R8].
+
 ### Neues Muster F (novel probe)
 Ein fünftes Muster, das das Netz **nie** lernt. Es wird nur zweimal eingefroren gezeigt: am
 Anfang von Phase 2 und direkt vor A’s Test. Seine Margin (Antwort am Ende gegen Antwort am
@@ -558,7 +567,7 @@ Anfang, minus Ähnlichkeit zu C und D) zeigt, wie „wiedererkannt“ ein Muster
 nicht gelernt wurde – das ist die Messlatte für „vergessen“. Wie ein Vergleichsfoto eines
 Fremden: Erkennt man A nicht besser als ihn, hat man A vergessen.
 - **Einstellung:** `--novel_probe` (1). Braucht Platz für F’s eigene Eingänge, also eine Überlappung > 0 bei den Standardgrößen; sonst gibt es kein F und die Spalte zeigt „-“. Phase 2 wird um die 2 eingefrorenen Präsentationen verlängert, damit B, C und D gleich oft kommen.
-- **Im Code:** `src/experiment.c` – `experiment_novel_fits()`, `evaluate_novel()`, `make_patterns()` (Zeile für F); RESULT-Felder `novel_d`, `novel_a`.
+- **Im Code:** `src/experiment.c` – `experiment_novel_fits()`, `experiment_ctrl_probes()`, `evaluate_ctrl()` (Art `CTRL_F`), `make_patterns()` (Zeile für F); RESULT-Felder `novel_d`, `novel_a`.
 - **Warum / Beleg:** Der alte Vergessens-Test war verfälscht: Ein kaum gelerntes Muster erreicht schon ~0.4–0.5 [R5]. Mit F zeigte sich: Ohne IDF ist A nach 80 Präsentationen noch nicht vergessen, nach 160 schon; mit IDF auch nach 240 nicht [R6].
 
 ### Lernfläche (lrn1 / lrn2)
@@ -601,6 +610,7 @@ Man schaltet in der Hauptkonfiguration jeweils *einen* Mechanismus ab und schaut
 ändert – wie bei einem Auto, bei dem man nacheinander einzelne Teile ausbaut, um zu sehen,
 wofür jedes gut ist. Zeilen: Budget, Homöostase, Pool, Schattenantrieb, Schutz aus; IDF an.
 - **Im Code:** `scripts/ablation.sh` (Basis: `main512`, Phase 2 doppelt lang, Pool, kein IDF; Überlappung 0 und 0.5).
+- **Beleg:** [R9]: Dachboden und Schattenantrieb sind entscheidend, das Budget ist nötig fürs Lernen, die Homöostase hält A und B getrennt, der Schutz hat in `main512` keine messbare Wirkung.
 
 ### Sweep (Messreihe)
 Dasselbe Experiment für viele Einstellungen und je 8 Seeds, zusammengefasst als Tabelle mit
