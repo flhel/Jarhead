@@ -57,7 +57,51 @@ static void print_str(FILE *f, cfg_str v)     { fprintf(f, "%s", v); }
 
 /* ---- public functions ---------------------------------------------------- */
 
+/*
+ * Named configurations (--preset=name). A preset is just a list of
+ * --name=value arguments, applied before the command line, so any argument
+ * given explicitly still overrides it.
+ *
+ * main512: the main configuration since 2026-12-12. 512 hidden neurons with
+ *   the energy budget of the 256-neuron network (k 16), so assemblies keep
+ *   their size and ~20 neurons stay free for new patterns (RESULTS.md,
+ *   "Capacity"). Per-neuron settings are scaled to match the 256 network:
+ *   max_out 320 (input neurons still reach half the hidden layer),
+ *   p_recurrent 0.025 (same recurrent fan-in), pool_capacity 8192 and
+ *   sprout_rate 0.4 (same per neuron). target_rate stays auto (0.015 here).
+ */
+static const char *const PRESET_MAIN512[] = {
+    "--n_hidden=512", "--k_winners=16", "--target_rate=0", "--max_out=320",
+    "--p_recurrent=0.025", "--pool_capacity=8192", "--sprout_rate=0.4", NULL};
+
+static int parse_list(Config *cfg, int argc, char **argv);
+
+/* Applies --preset=... if it is among the arguments; returns -1 on an unknown name. */
+static int apply_preset(Config *cfg, int argc, char **argv) {
+    const char *name = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--preset=", 9) == 0) name = argv[i] + 9;
+    }
+    if (!name || strcmp(name, "default") == 0) return 0;
+    if (strcmp(name, "main512") == 0) {
+        int n = 0;
+        while (PRESET_MAIN512[n]) n++;
+        /* parse_list skips argv[0] like a real command line; the cast is safe
+         * because parsing only reads the strings. */
+        char *list[16] = {"preset"};
+        for (int i = 0; i < n; i++) list[i + 1] = (char *)PRESET_MAIN512[i];
+        return parse_list(cfg, n + 1, list);
+    }
+    fprintf(stderr, "error: unknown preset '%s' (known: default, main512)\n", name);
+    return -1;
+}
+
 int config_parse_args(Config *cfg, int argc, char **argv) {
+    if (apply_preset(cfg, argc, argv) < 0) return -1;
+    return parse_list(cfg, argc, argv);
+}
+
+static int parse_list(Config *cfg, int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
@@ -161,6 +205,8 @@ bool config_validate(const Config *c, FILE *err) {
                 "dormant_thresh must be in [0, w_max)");
     ok &= check(c->pool_min_peak >= 0.0f && c->react_trace_min >= 0.0f && c->react_scale >= 0.0f,
                 err, "pool_min_peak, react_trace_min, react_scale must be >= 0");
+    ok &= check(c->cons_rel >= 0.0f && c->cons_rel <= 1.0f && c->cons_min > c->dormant_thresh, err,
+                "cons_rel must be in [0, 1], cons_min > dormant_thresh");
     ok &= check(c->pool_min_peak > c->dormant_thresh, err,
                 "pool_min_peak must be > dormant_thresh (else synapses churn at the boundary)");
     ok &= check(c->withhold_from <= c->withhold_to, err, "withhold_from must be <= withhold_to");

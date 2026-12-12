@@ -15,15 +15,17 @@ bool pool_init(DormantPool *pool, const Config *cfg, uint32_t n_total, uint32_t 
     pool->dorm_w = calloc(n_total, sizeof *pool->dorm_w);
     pool->dorm_wthr = calloc(n_total, sizeof *pool->dorm_wthr);
     pool->forgot_w = calloc(n_total, sizeof *pool->forgot_w);
+    pool->cons_thr = malloc(n_total * sizeof *pool->cons_thr);
     pool->shadow_peak = calloc(n_total, sizeof *pool->shadow_peak);
     pool->react_watch_post = calloc(n_total, sizeof *pool->react_watch_post);
     if (!pool->e || !pool->post_head || !pool->pre_head || !pool->shadow || !pool->dorm_w ||
-        !pool->dorm_wthr || !pool->forgot_w ||
+        !pool->dorm_wthr || !pool->forgot_w || !pool->cons_thr ||
         !pool->shadow_peak || !pool->react_watch_post) {
         pool_free(pool);
         return false;
     }
     for (uint32_t i = 0; i < n_total; i++) pool->post_head[i] = pool->pre_head[i] = -1;
+    for (uint32_t i = 0; i < n_total; i++) pool->cons_thr[i] = cfg->pool_min_peak;
     /* All slots start on the free list: 0 -> 1 -> ... -> capacity-1 -> end. */
     for (uint32_t i = 0; i < pool->capacity; i++) {
         pool->e[i].next_age = (i + 1 < pool->capacity) ? (int32_t)(i + 1) : -1;
@@ -41,6 +43,7 @@ void pool_free(DormantPool *pool) {
     free(pool->dorm_w);
     free(pool->dorm_wthr);
     free(pool->forgot_w);
+    free(pool->cons_thr);
     free(pool->shadow_peak);
     free(pool->react_watch_post);
     *pool = (DormantPool){0};
@@ -131,8 +134,31 @@ uint32_t pool_count_from_pattern(const DormantPool *pool, const uint8_t *pattern
 
 /* ---- maintenance ------------------------------------------------------------ */
 
+/* Relative consolidation (cons_rel > 0, see dormant_pool.h): per neuron, the
+ * w_peak a synapse needs to count as consolidated is cons_rel times the
+ * largest w_peak onto that neuron (active synapses and dormant traces), but at
+ * least cons_min. Uses the state at the start of the pass. */
+static void update_cons_thr(DormantPool *pool, const Network *net, const Config *cfg) {
+    float *peak = pool->cons_thr; /* first holds the max, then the threshold */
+    for (uint32_t i = 0; i < net->n.n_total; i++) peak[i] = 0.0f;
+    for (uint32_t pre = 0; pre < net->n.n_total; pre++) {
+        const Synapse *out = &net->s.syn[(size_t)pre * net->s.max_out];
+        for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
+            if (out[j].w_peak > peak[out[j].post]) peak[out[j].post] = out[j].w_peak;
+        }
+    }
+    for (int32_t i = pool->age_head; i >= 0; i = pool->e[i].next_age) {
+        if (pool->e[i].w > peak[pool->e[i].post]) peak[pool->e[i].post] = pool->e[i].w;
+    }
+    for (uint32_t i = 0; i < net->n.n_total; i++) {
+        float thr = cfg->cons_rel * peak[i];
+        peak[i] = thr > cfg->cons_min ? thr : cfg->cons_min;
+    }
+}
+
 void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint32_t tick) {
     if ((tick + 1) % cfg->decay_interval != 0) return;
+    if (cfg->cons_rel > 0.0f) update_cons_thr(pool, net, cfg);
     const float keep = 1.0f - cfg->decay_rate;
     float *forgot = pool->forgot_w;
     for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] = 0.0f;
@@ -149,10 +175,10 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
              * w_in_floor whatever lowered it (depression, decay, scaling), so
              * a pattern never seen before keeps some drive. Consolidated
              * synapses may still fall below it and go dormant (forgetting). */
-            if (pre < net->n.n_input && s->w < cfg->w_in_floor && s->w_peak < cfg->pool_min_peak)
+            if (pre < net->n.n_input && s->w < cfg->w_in_floor && !pool_consolidated(pool, s))
                 s->w = cfg->w_in_floor;
             /* A sprouted synapse "survives" once it consolidates. */
-            if (s->sprouted == 1 && s->w_peak >= cfg->pool_min_peak) {
+            if (s->sprouted == 1 && pool_consolidated(pool, s)) {
                 s->sprouted = 2;
                 pool->sprout_survived++;
             }
@@ -163,7 +189,7 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
              * seeing occasional co-activity, which the learning rule answers
              * with depression, so an "unused" test almost never fired.) */
             if (s->w >= cfg->dormant_thresh) s->last_strong = tick;
-            if (cfg->explore && s->w < cfg->dormant_thresh && s->w_peak < cfg->pool_min_peak &&
+            if (cfg->explore && s->w < cfg->dormant_thresh && !pool_consolidated(pool, s) &&
                 tick - s->last_strong > cfg->probation_ticks) {
                 pool->pruned_unused[kind_of(pool, pre)]++;
                 if (s->sprouted == 1) pool->sprout_pruned++;
@@ -175,7 +201,7 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
              * dormancy path. Never-consolidated ones stay active at their low
              * weight: they are what lets other patterns recruit this neuron. */
             if (cfg->forget_mode != 0 && s->w < cfg->dormant_thresh &&
-                s->w_peak >= cfg->pool_min_peak) {
+                pool_consolidated(pool, s)) {
                 if (cfg->forget_mode == 2)
                     pool_store(pool, pre, s->post, s->w_peak, tick, net->n.threshold[s->post]);
                 else pool->pruned[kind_of(pool, pre)]++;
@@ -184,7 +210,7 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
             }
             /* Forgotten consolidated weight of a synapse that stays active
              * (see dormant_pool.h). Only consolidated synapses count. */
-            if (s->w_peak >= cfg->pool_min_peak) {
+            if (pool_consolidated(pool, s)) {
                 uint32_t unused = tick - s->last_active;
                 if (cfg->protect_src == 2) {
                     /* disuse: w_peak * clamp((unused - grace) / ramp, 0, 1) */
@@ -253,7 +279,7 @@ static bool reactivate_entry(DormantPool *pool, Network *net, const Config *cfg,
     }
     /* The displaced synapse goes dormant if it had consolidated, else it is gone. */
     if (has_displaced) {
-        if (displaced.w_peak >= cfg->pool_min_peak) {
+        if (pool_consolidated(pool, &displaced)) {
             pool_store(pool, e.pre, displaced.post, displaced.w_peak, tick,
                        net->n.threshold[displaced.post]);
             pool->displaced_pooled++;

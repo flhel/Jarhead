@@ -196,6 +196,13 @@ Ein normaler Lauf (4 Muster gemischt):
 cmake-build-release/Jarhead.exe
 ```
 
+Die Hauptkonfiguration (512 innere Neuronen, gleiches Energie-Budget von 16 – so bleiben
+freie Neuronen für neue Muster übrig):
+
+```
+cmake-build-release/Jarhead.exe --preset=main512 --protocol=1
+```
+
 Das A/B/A-Experiment:
 
 ```

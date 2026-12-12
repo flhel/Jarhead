@@ -24,6 +24,8 @@
  */
 #define CONFIG_PARAMS(X)                                                                  \
     /* --- run control --- */                                                             \
+    X(str,   preset,          "default", "named configuration applied before the other "  \
+                                         "args: default, main512 (config.c)")           \
     X(u64,   seed,            1,         "RNG seed (same seed + params = same run)")     \
     X(u32,   n_ticks,         60000,     "number of simulation ticks")                   \
     X(str,   run_name,        "run",     "prefix for output files")                      \
@@ -124,6 +126,11 @@
                                          "freed")                                        \
     X(float, pool_min_peak,   0.2f,      "only synapses with w_peak >= this can go "      \
                                          "dormant/deleted (keep >= max initial weight)")\
+    X(float, cons_rel,        0.0f,      "relative consolidation: w_peak >= cons_rel * " \
+                                         "the neuron's largest w_peak (0 = fixed "       \
+                                         "pool_min_peak)")                              \
+    X(float, cons_min,        0.15f,     "relative consolidation: lowest bar (keep >= "  \
+                                         "max initial weight, else churn)")             \
     X(float, react_trace_min, 0.3f,      "reactivate when post fires and trace[pre] >= " \
                                          "this (pre fired within ~5 ticks); also = use")\
     X(float, react_scale,     1.0f,      "reactivated weight = react_scale * w_peak")    \

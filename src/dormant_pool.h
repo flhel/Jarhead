@@ -18,7 +18,14 @@
  *      so it remembers what the synapse had learned.
  *   2. Decay: a synapse unused for more than decay_delay ticks (last_active,
  *      set by learning on pre/post co-activity) loses decay_rate of its weight.
- *   3. Dormancy: a CONSOLIDATED synapse (w_peak >= pool_min_peak) whose
+ *      Consolidated: by default w_peak >= pool_min_peak (fixed). With
+ *      cons_rel > 0 the bar is relative to the neuron: w_peak >= cons_rel *
+ *      (largest w_peak onto that neuron, incl. its dormant traces), but at
+ *      least cons_min. Needed with IDF weighting, where learned weights stay
+ *      well below the fixed 0.2 so almost nothing consolidated and nothing
+ *      was ever forgotten (RESULTS.md). Every check goes through
+ *      pool_consolidated().
+ *   3. Dormancy: a CONSOLIDATED synapse (see above) whose
  *      weight is below dormant_thresh (for any reason: decay or depression)
  *      leaves its slot. Depending on forget_mode:
  *        0 none:   nothing is removed (weights may still decay towards 0)
@@ -117,6 +124,8 @@ typedef struct {
     float     *dorm_w;              /* per neuron: total dormant weight of traces onto it */
     float     *dorm_wthr;           /* per neuron: sum of w * thr over those traces */
     float     *forgot_w;            /* per neuron: forgotten consolidated weight (see above) */
+    float     *cons_thr;            /* per neuron: w_peak needed to count as consolidated
+                                       (pool_min_peak, or relative: see cons_rel) */
     float     *shadow_peak;         /* per neuron: max shadow/threshold since last
                                        pool_reset_shadow_peak() (diagnostics) */
     uint32_t   n_input;             /* to tell input from recurrent entries */
@@ -162,6 +171,11 @@ void memory_reactivate(DormantPool *pool, Network *net, const Config *cfg, uint3
 
 /* True if a dormant trace pre -> post exists (checked before sprouting). */
 bool pool_has(const DormantPool *pool, uint32_t pre, uint32_t post);
+
+/* True if synapse s counts as consolidated: w_peak >= cons_thr[post]. */
+static inline bool pool_consolidated(const DormantPool *pool, const Synapse *s) {
+    return s->w_peak >= pool->cons_thr[s->post];
+}
 
 /* Number of dormant entries whose pre neuron is in the given input pattern
  * (n_input bytes, 1 = active). */

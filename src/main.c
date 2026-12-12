@@ -101,7 +101,7 @@ static void print_pattern_memory(Network *net, const DormantPool *pool, const Co
         for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
             total[u]++;
             if (out[j].w >= 0.5f * cfg->w_max) strong[u]++;
-            if (out[j].w_peak >= cfg->pool_min_peak) consolidated++;
+            if (pool_consolidated(pool, &out[j])) consolidated++;
         }
     }
     printf("  [after %" PRIu32 " presentations] A input synapses: unique inputs strong %" PRIu32

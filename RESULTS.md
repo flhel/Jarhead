@@ -300,3 +300,52 @@ presentations it was active in; factor = min(1, idf_ref / frequency).
 **Open decisions.** (a) protect_ltp on or off; (b) how to keep forgetting working with IDF,
 e.g. let the input floor apply only to synapses that never were part of a learned pattern, or
 make consolidation relative to the neuron's strongest synapse instead of the fixed 0.2.
+
+---
+
+## 2026-12-12 — Main configuration `main512`; IDF with relative consolidation
+
+**Main configuration.** `--preset=main512`: 512 hidden neurons, k 16, target_rate auto
+(0.015), max_out 320, p_recurrent 0.025, pool_capacity 8192, sprout_rate 0.4 (config.c). It
+reproduces the earlier "512, k 16, target 0.015" runs bit-identically. Explicit arguments
+override a preset.
+
+**Relative consolidation** (`cons_rel`, `cons_min`; off by default). A synapse counts as
+consolidated if w_peak >= cons_rel × the largest w_peak onto its neuron (active synapses and
+dormant traces), but at least cons_min (0.15, the churn guard: >= max initial weight).
+Default runs are bit-identical. On one seed with IDF (overlap 0.5) it raises consolidated A
+synapses from 224 to 916 (cons_rel 0.5) and more of them go dormant, **but A still does not
+fade** (probe margin 0.74 vs target 0.56; also with w_in_floor 0 or homeostasis off).
+
+**Why A does not fade with IDF.** With IDF the learned input weights stay small (mean ~0.05)
+and close to the 0.03 floor, so decay and dormancy have little to remove and A's response
+pattern survives. The fade test is also partly confounded: it compares response *shapes*
+(cosine) with C and D, and a pattern that is barely learned already scores ~0.4–0.5 (B on its
+2nd–4th presentations, overlap 0.5, IDF), close to the fade target (~0.56). A at the probe
+(0.74) is clearly above that, so with IDF the network does retain more of A.
+
+**main512, 8 seeds** (`results/main512_idf/`; IDF = idf_ref 0.2, idf_mode 1; rel = cons_rel 0.5):
+
+| | ov 0 plain | ov 0 IDF+rel | ov 0.5 plain | ov 0.5 IDF+rel |
+|---|---|---|---|---|
+| pool: savings vs C,D | 61 | 66 | 8.1 | (345, not meaningful) |
+| delete: savings vs C,D | 8.7 | 8.9 | 6.0 | (314, not meaningful) |
+| pool / delete: cos_ref | 0.90 / 0.59 | 0.90 / 0.70 | 0.85 / 0.83 | 0.88 / 0.87 |
+| pool / delete: A-vs-B area(all) | 0.78 / 0.78 | 0.80 / 0.79 | 0.31 / 0.33 | 0.76 / 0.77 |
+| A faded at the probe (pool / delete) | 8 / 8 | 8 / 8 | 8 / 8 | **0 / 0** |
+| free neurons after phase 1 | 20 | 20 | 122 | 114 |
+| B's spikes from A's old / free / forgetting (pool) | 59% / 8% / 84% | 56% / 8% / 92% | 34% / 29% / 51% | 39% / 36% / 67% |
+| B ticks to criterion (pool) | 1604 | 1476 | 3979 | 1554 |
+| A's / B's end margin (pool) | 0.94 / 0.95 | 0.94 / 0.94 | 0.55 / 0.52 | 0.69 / 0.84 |
+
+- Overlap 0: IDF + relative consolidation changes nothing meaningful (no shared inputs).
+- Overlap 0.5: IDF makes A and B separable (area(all) 0.31 → 0.76) and B learnable 2.5×
+  faster, but A is not forgotten in phase 2, so pool and delete behave the same and the
+  savings column has no meaning there. Without IDF, A fades and pool/delete savings are small
+  (8 / 6).
+- At overlap 0.5 ~120 neurons stay free (the shared inputs make assemblies overlap, so fewer
+  neurons are claimed); B still takes 34–39% of its spikes from A's old neurons.
+
+**Open.** To test savings with IDF at overlap 0.5, A must be forgotten first: e.g. a longer
+phase 2, or a fade criterion relative to a never-seen pattern instead of the fixed 80% of
+A's own margin.
