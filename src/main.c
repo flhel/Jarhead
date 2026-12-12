@@ -55,6 +55,32 @@ static void print_weight_distribution(Network *net, const Config *cfg, bool recu
  * that are strong (w >= w_max/2) or weak but alive, and dormant traces from
  * A's inputs. 'presentations' says when this was taken.
  */
+/* Synapses from the inputs of one pattern (mask of n_input bytes): how many
+ * exist, their mean weight, how many are strong (>= w_max / 2), and onto how
+ * many distinct hidden neurons they reach with weight >= w_max / 2. */
+static void print_input_weights(const Network *net, const Config *cfg, const uint8_t *mask,
+                                const char *label) {
+    uint32_t n = 0, strong = 0, targets = 0;
+    double sum = 0;
+    uint8_t *hit = calloc(net->n.n_total, 1);
+    if (!hit) return;
+    for (uint32_t pre = 0; pre < net->n.n_input; pre++) {
+        if (!mask[pre]) continue;
+        const Synapse *out = &net->s.syn[(size_t)pre * net->s.max_out];
+        for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
+            n++;
+            sum += out[j].w;
+            if (out[j].w >= 0.5f * cfg->w_max) {
+                strong++;
+                if (!hit[out[j].post]) { hit[out[j].post] = 1; targets++; }
+            }
+        }
+    }
+    printf("    %s input synapses: %" PRIu32 ", mean weight %.3f, strong %" PRIu32
+           " (onto %" PRIu32 " hidden neurons)\n", label, n, n ? sum / n : 0.0, strong, targets);
+    free(hit);
+}
+
 static void print_pattern_memory(Network *net, const DormantPool *pool, const Config *cfg,
                                  const uint8_t *patterns, uint32_t presentations) {
     /* patterns: n_patterns rows; row 0 = A. An A input is "unique" if no
@@ -307,6 +333,8 @@ int main(int argc, char **argv) {
                     printf("  --- withhold starts\n");
                     print_explore_counts(&pool, "    exploration so far");
                     print_pattern_memory(&net, &pool, &cfg, ex.patterns, r->index + 1);
+                    print_input_weights(&net, &cfg, ex.patterns, "A");
+                    print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_start = pool.react_watch;
                     thr_orig_at_start = mean_threshold_of(&net, ex.orig_a, cfg.n_hidden);
                 }
@@ -314,6 +342,8 @@ int main(int argc, char **argv) {
                     printf("  --- end of withhold, frozen probe of A\n");
                     print_explore_counts(&pool, "    exploration so far");
                     print_pattern_memory(&net, &pool, &cfg, ex.patterns, r->index + 1);
+                    print_input_weights(&net, &cfg, ex.patterns, "A");
+                    print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_probe = pool.react_watch;
                     count_protection(&pool, &net, &cfg, &unprot_at_probe, &prot_at_probe);
                     printf("    capacity: %" PRIu32 " hidden neurons unprotected (no %s weight), %" PRIu32

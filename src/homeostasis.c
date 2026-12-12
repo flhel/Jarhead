@@ -65,7 +65,7 @@ void homeostasis_step(Homeostasis *h, Network *net, const Config *cfg, uint32_t 
          * (never pushes a threshold up that is already below the floor). */
         /* "Forgetting" = protection weight of at least 10% of protect_w, so
          * small leftovers on neurons in use do not freeze thr_ref. */
-        bool forgetting = dormant_w && dormant_w[i] >= 0.1f * cfg->protect_w;
+        bool forgetting = dormant_w && cfg->protect_w > 0.0f && dormant_w[i] >= 0.1f * cfg->protect_w;
         if (d < 0.0f && forgetting && cfg->protect_floor > 0.0f) {
             float floor = cfg->protect_floor * h->thr_ref[i];
             if (thr < floor) thr = n->threshold[i] > floor ? floor : n->threshold[i];

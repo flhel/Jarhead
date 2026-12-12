@@ -347,16 +347,17 @@ static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
     return &ex->results[ex->n_results++];
 }
 
-/* Records A's margins for the counts accumulated so far in presentation pres
- * (checkpoint k): cosine with A's last full response minus the highest cosine
- * with another pattern's last response, vs C, D only and vs all others. */
-static void checkpoint(Experiment *ex, uint32_t pres, uint32_t k) {
+/* Records pattern p's margins (p = A or B) for the counts accumulated so far
+ * in presentation pres (checkpoint k): cosine with p's last full response
+ * minus the highest cosine with another pattern's last response, vs C, D
+ * only and vs all others. */
+static void checkpoint(Experiment *ex, uint32_t p, uint32_t pres, uint32_t k) {
     uint32_t nh = ex->n_hidden;
-    if (!ex->has_set[0] || k >= ex->n_checks) return;
-    double same = cosine(ex->count, ex->last_count, nh); /* row 0 = A */
+    if (!ex->has_set[p] || k >= ex->n_checks) return;
+    double same = cosine(ex->count, &ex->last_count[(size_t)p * nh], nh);
     double best_d = -1.0, best_a = -1.0;
-    for (uint32_t q = 1; q < ex->n_patterns; q++) {
-        if (!ex->has_set[q]) continue;
+    for (uint32_t q = 0; q < ex->n_patterns; q++) {
+        if (q == p || !ex->has_set[q]) continue;
         double c = cosine(ex->count, &ex->last_count[(size_t)q * nh], nh);
         if (c > best_a) best_a = c;
         if (q >= 2 && c > best_d) best_d = c;
@@ -376,9 +377,10 @@ const PresentationResult *experiment_observe(Experiment *ex, const Config *cfg,
         if (id >= net->n.n_input) ex->count[id - net->n.n_input]++;
     }
     uint32_t pres = tick / period;
-    if (ex->schedule[pres] == 0 &&
+    /* Checkpoints for A (ticks to criterion) and B (B-learning measure). */
+    if (ex->schedule[pres] <= 1 &&
         ((phase + 1) % ex->crit_check == 0 || phase == cfg->present_ticks - 1)) {
-        checkpoint(ex, pres, phase / ex->crit_check);
+        checkpoint(ex, ex->schedule[pres], pres, phase / ex->crit_check);
     }
     if (phase != cfg->present_ticks - 1) return NULL;
     return evaluate(ex, ex->schedule[tick / period], tick);
@@ -609,6 +611,19 @@ static void find_criterion(const Experiment *ex, const uint32_t *list, uint32_t 
     }
 }
 
+/* Mean end-of-presentation margin (version v) over list[from..n-1];
+ * undefined margins are skipped; 0 if none is defined. */
+static double mean_end_margin(const Experiment *ex, const uint32_t *list, uint32_t n,
+                              uint32_t from, int v) {
+    double s = 0;
+    uint32_t c = 0;
+    for (uint32_t k = from; k < n; k++) {
+        double m = end_margin(&ex->results[list[k]], v);
+        if (m > -1.5) { s += m; c++; }
+    }
+    return c ? s / c : 0.0;
+}
+
 static CritResult criterion(const Experiment *ex, int v, const uint32_t *p1, uint32_t n1,
                             const uint32_t *p3, uint32_t n3, const PresentationResult *probe) {
     CritResult cr = {.n1 = -1, .n3 = -1, .t1 = -1, .t3 = -1, .probe = -9.0};
@@ -636,7 +651,7 @@ static CritResult criterion(const Experiment *ex, int v, const uint32_t *p1, uin
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
                           uint32_t unprot_probe, uint32_t prot_probe) {
     /* Collect A's presentations per phase. */
-    uint32_t *p1 = malloc(ex->n_results * sizeof *p1), *p3 = malloc(ex->n_results * sizeof *p3);
+    uint32_t *p1 = calloc(ex->n_results, sizeof *p1), *p3 = calloc(ex->n_results, sizeof *p3);
     if (!p1 || !p3) { free(p1); free(p3); return; }
     uint32_t n1 = 0, n3 = 0;
     const PresentationResult *probe = NULL;
@@ -658,6 +673,26 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
     }
     if (n_ref) auc_ref /= n_ref;
     CritResult cr[2] = {criterion(ex, 0, p1, n1, p3, n3, probe), criterion(ex, 1, p1, n1, p3, n3, probe)};
+
+    /* B-learning measure: does protecting A's neurons cost B anything?
+     * B's presentations in phase 2 are judged by the SAME bar as A in
+     * phase 1: margin vs distractors C, D, target = crit_frac * A's own
+     * end-of-phase-1 margin. Learning area = mean end margin over the
+     * first 10 presentations (A in phase 1, B in phase 2). */
+    uint32_t *p2 = calloc(ex->n_results, sizeof *p2);
+    if (!p2) { free(p1); free(p3); return; }
+    uint32_t n2 = 0;
+    for (uint32_t i = 0; i < ex->n_results; i++) {
+        const PresentationResult *r = &ex->results[i];
+        if (r->pattern == 1 && !r->probe && r->index >= ex->withhold_from && r->index < ex->withhold_to)
+            p2[n2++] = i;
+    }
+    int n2_crit, t2_crit;
+    find_criterion(ex, p2, n2, 0, cr[0].target, &n2_crit, &t2_crit);
+    double lrn1 = mean_end_margin(ex, p1, n1 < 10 ? n1 : 10, 0, 0);
+    double lrn2 = mean_end_margin(ex, p2, n2 < 10 ? n2 : 10, 0, 0);
+    double own2_d = mean_end_margin(ex, p2, n2, n2 > 3 ? n2 - 3 : 0, 0);
+    double own2_a = mean_end_margin(ex, p2, n2, n2 > 3 ? n2 - 3 : 0, 1);
 
     printf("  A/B/A result: criterion = %" PRIu32 " consecutive A presentations ending with margin >= %.2f x A's\n"
            "  own end-of-phase-1 margin; ticks to criterion counted in A-on ticks (checkpoint every %" PRIu32 ")\n",
@@ -682,6 +717,11 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
            cr[0].auc, cr[1].auc);
     printf("    code preservation: cos_ref first return %.2f, mean over first %" PRIu32 " = %.2f\n",
            cos_ref1, n_ref, auc_ref);
+    printf("  B learning (phase 2) vs A (phase 1), margin vs C,D, same target %.2f:\n", cr[0].target);
+    printf("    ticks to criterion: A %d, B %d (-1 = not reached); learning area (first 10): A %.2f, B %.2f\n",
+           cr[0].t1, t2_crit, lrn1, lrn2);
+    printf("    end-of-phase margin: A %.2f, B %.2f (B vs all incl. A's old code: %.2f)\n", cr[0].own, own2_d,
+           own2_a);
 
     printf("RESULT,seed=%" PRIu64 ",forget_mode=%" PRIu32 ",decay=%" PRIu32 ",explore=%" PRIu32
            ",overlap=%.2f,homeostasis=%" PRIu32 ",homeo_ratio=%" PRIu32,
@@ -693,9 +733,12 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
                suffix[v], cr[v].own, suffix[v], cr[v].n1, suffix[v], cr[v].t1, suffix[v], cr[v].n3,
                suffix[v], cr[v].t3, suffix[v], cr[v].probe, suffix[v], cr[v].target, suffix[v], cr[v].auc);
     }
+    printf(",n2_d=%d,t2_d=%d,lrn1_d=%.3f,lrn2_d=%.3f,own2_d=%.3f,own2_a=%.3f", n2_crit, t2_crit, lrn1,
+           lrn2, own2_d, own2_a);
     printf(",cos_ref1=%.3f,auc_ref=%.3f,react_withhold=%" PRIu64 ",unprot_probe=%" PRIu32
            ",prot_probe=%" PRIu32 ",protect_w=%.2f,shadow_ref=%" PRIu32 ",protect_src=%" PRIu32 "\n", cos_ref1, auc_ref,
            react_withhold, unprot_probe, prot_probe, (double)cfg->protect_w, cfg->shadow_ref, cfg->protect_src);
     free(p1);
+    free(p2);
     free(p3);
 }

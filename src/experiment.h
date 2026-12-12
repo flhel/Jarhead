@@ -106,7 +106,7 @@ typedef struct {
                             at A's last presentation before the withhold window */
     uint32_t probe_index; /* presentation shown as frozen A probe, or UINT32_MAX */
     /* A/B/A criterion (evaluated after the run, experiment_print_aba):
-     * during every A presentation the margin of the counts accumulated so far
+     * during every A (and B) presentation the margin of the counts accumulated so far
      * is recorded at checkpoints every crit_check ticks, in two versions:
      * chk[0] = vs distractors C, D only; chk[1] = vs all other patterns.
      * chk[v][presentation * n_checks + k], -2 = undefined. */
