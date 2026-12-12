@@ -21,11 +21,16 @@
  *        1 + protection_weight / protect_w
  *    where protection_weight = total weight of the dormant traces onto the
  *    neuron (protect_src 0), or its forgotten consolidated weight, which
- *    already grows while the synapses decay (protect_src 1, dormant_pool.h).
+ *    already grows while the synapses decay (protect_src 1) or as soon as
+ *    they stop being used (protect_src 2, dormant_pool.h).
  *    A neuron that holds a forgotten pattern therefore keeps its threshold up
  *    and is harder for a new pattern to recruit; the protection fades as its
  *    traces are reactivated or evicted. (Measured without it: B was coded on
  *    A's quiet neurons, and restoring A then made A and B collide.)
+ *    Floor (protect_floor > 0): thr_ref[i] follows the threshold while the
+ *    neuron is not forgetting (protection weight < 10% of protect_w). Once
+ *    it is, lowering stops at protect_floor * thr_ref[i]: a hard limit
+ *    instead of a larger divisor.
  *
  * 2. Synaptic scaling (per hidden neuron):
  *    total = sum of incoming weights. By default only input->hidden synapses
@@ -49,6 +54,8 @@
 typedef struct {
     float   *target_in; /* per hidden neuron: target total incoming weight */
     float   *in_sum;    /* scratch: current total incoming weight, per neuron */
+    float   *thr_ref;   /* per neuron: threshold while it had no protection weight
+                           (reference for the protect_floor) */
     uint32_t updates;   /* how many homeostasis updates have run */
 } Homeostasis;
 

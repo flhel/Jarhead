@@ -76,3 +76,61 @@ at 100, rch 7/8 vs 4/8).
 
 **Next.** Start protection at disuse instead of at decay, so it covers the first ~3k
 ticks of phase 2; sweep at overlap 0 and 0.5.
+
+---
+
+## 2026-12-12 — Protection from disuse (`protect_src=2`) and threshold floor (`protect_floor`)
+
+**Question.** With `protect_src=1` the protection only starts when decay starts
+(~3k ticks after A's last use), and A's thresholds already drop before that. Does
+protection that starts at *disuse* close the remaining A/B collision? If drift remains,
+does a hard floor help more than a larger divisor?
+
+    protect_src 2: forgot[i] = Σ over active consolidated synapses onto i of
+                   w_peak * clamp((tick - last_active - protect_grace) / protect_ramp, 0, 1)
+                   + dorm_w[i]                 (protect_grace 1000, protect_ramp 2000)
+    protect_floor: while forgot[i] >= 0.1 * protect_w, threshold lowering stops at
+                   protect_floor * (threshold the neuron had before it started forgetting)
+
+**Setup.** `--protocol=1`, exploration on, 8 seeds per row, `scripts/homeo_sweep.sh` with
+`--protect_src={1,2}`, `--pattern_overlap={0,0.5}`, and `--protect_src=2
+--protect_floor={0.8,0.9}`. Outputs: `results/disuse_ps{1,2}_ov{0,0.5}.table`,
+`results/fl08_ov0.table`, `results/fl09_ov0.table`, `results/fl08_ov0.5.table`.
+
+**Pool, overlap 0, `area(all)` (collision measure) and `rch(all)`**
+
+| homeo_ratio | protect 1 | disuse | disuse + floor 0.8 | disuse + floor 0.9 |
+|---|---|---|---|---|
+| 25  | 0.51 (5/8) | 0.66 (6/8) | 0.69 (7/8) | **0.73 (8/8)** |
+| 50  | 0.57 (3/8) | 0.69 (7/8) | 0.69 (6/8) | 0.72 (7/8) |
+| 100 | 0.63 (4/8) | 0.72 (7/8) | 0.72 (7/8) | 0.72 (7/8) |
+| 200 | 0.69 (7/8) | 0.73 (7/8) | 0.73 (7/8) | 0.73 (7/8) |
+| 800 | 0.73 (8/8) | 0.75 (8/8) | 0.75 (8/8) | 0.75 (8/8) |
+| off | 0.74 (8/8) | | | |
+
+Relearning vs distractors (`area(C,D)` 0.95–0.97) and code preservation (`cos_ref`
+0.95–0.98) are unchanged; noise reactivations stay 0.
+
+**Other observations.**
+- At the default ratio 200, disuse protection alone reaches the homeostasis-off level;
+  the floor only acts with fast homeostasis (it never binds at ratio >= 100).
+- Delete (same protection): area(all) at ratio 25 is 0.52 with disuse protection
+  (delete without protection: 0.65); the floor does not change delete.
+- Capacity: hidden neurons with no protection weight at the probe drop from ~165 to
+  ~125 ± 37 with disuse protection. No harm visible in the measures above; B's own
+  learning is not measured yet (next step).
+- **Overlap 0.5:** area(all) is ~0.08–0.16 in every condition, *including homeostasis
+  off* (0.16), and neither disuse protection nor the floor changes it. That collision
+  comes from the shared inputs (coding), not from threshold drift.
+- **k = 8 dead-neuron check** (protocol 0, `--k_winners=8`, quiet neurons = rate < 10% of
+  target, 3 seeds, end of 60k ticks): homeostasis off 31–42; ratio 100: 2–9; ratio 200:
+  14–22 for protect_src 0, 1, 2 and with floor 0.8 alike. Protection does not block
+  reviving dead neurons (they have no consolidated synapses). The slower homeostasis
+  does leave more quiet neurons, partly because the default `target_rate` 0.03 is above
+  the k = 8 budget limit (0.0208); with `--target_rate=0.015`, ratio 200 gives 5–7.
+
+**Decisions (owner).** Defaults now `protect_src=2`, `protect_floor=0.9`,
+`homeo_ratio=200` (unchanged).
+
+**Next.** Measure B's learning in phase 2 (does protection cost B anything?), make
+`target_rate` scale with the budget, and try IDF-style input weighting for overlap 0.5.

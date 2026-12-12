@@ -96,9 +96,9 @@ static void print_explore_counts(const DormantPool *pool, const char *label) {
 
 /* The per-neuron weight that drives the reserved-neuron protection in
  * homeostasis: dormant weight (protect_src 0) or forgotten consolidated
- * weight (protect_src 1, see dormant_pool.h). */
+ * weight (protect_src 1 or 2, see dormant_pool.h). */
 static const float *protection_weight(const DormantPool *pool, const Config *cfg) {
-    return cfg->protect_src == 1 ? pool->forgot_w : pool->dorm_w;
+    return cfg->protect_src >= 1 ? pool->forgot_w : pool->dorm_w;
 }
 
 /* Capacity of the reserved-neuron protection: hidden neurons with no
@@ -318,7 +318,7 @@ int main(int argc, char **argv) {
                     count_protection(&pool, &net, &cfg, &unprot_at_probe, &prot_at_probe);
                     printf("    capacity: %" PRIu32 " hidden neurons unprotected (no %s weight), %" PRIu32
                            " strongly protected (that weight >= protect_w)\n", unprot_at_probe,
-                           cfg.protect_src == 1 ? "forgotten" : "dormant", prot_at_probe);
+                           cfg.protect_src >= 1 ? "forgotten" : "dormant", prot_at_probe);
                     print_probe(&ex, &pool, &net, &cfg, r, thr_orig_at_start,
                                 react_a_at_probe - react_a_at_start);
                     printf("  --- return phase (A presentations)\n");

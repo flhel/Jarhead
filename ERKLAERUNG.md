@@ -131,20 +131,29 @@ Neuronen und lassen sich kaum noch auseinanderhalten.
 - Der erste Schutz für Neuronen mit Dachboden-Leitungen („reservierte Neuronen“) kam zu spät:
   Er griff erst, wenn die Leitungen schon auf dem Dachboden lagen. B hatte die Neuronen da
   schon besetzt.
-- **Neuer Schutz (jetzt Standard):** Das Netz zählt pro Neuron, wie viel *gefestigtes*
-  Gewicht es gerade vergisst – also wie weit seine früher starken, jetzt unbenutzten
-  Leitungen unter ihrem Rekord liegen, plus alles auf dem Dachboden. Je mehr ein Neuron
-  vergisst, desto langsamer senkt es seine Schwelle. Bild: Ein Mitarbeiter in Elternzeit
-  behält seinen Schreibtisch, auch wenn er gerade nicht da ist.
-- **Ergebnis:** Mit dem Dachboden wird der Zusammenstoß bei jeder Thermostat-Geschwindigkeit
-  kleiner, und zufälliges Rauschen holt A gar nicht mehr fälschlich zurück. Gelöst ist das
-  Problem aber noch nicht: In den ersten ~3000 Zeitschritten nach A’s Verschwinden greift
-  der Schutz noch nicht (die Leitungen werden ja erst danach dünner), und genau da sinken
-  A’s Schwellen schon.
+- **Zweiter Versuch:** Den Schutz einschalten, sobald gefestigte Leitungen *dünner werden*.
+  Das half schon deutlich, kam aber immer noch etwas zu spät: Die Leitungen werden erst
+  ~3000 Zeitschritte nach der letzten Benutzung dünner, und in dieser Zeit sanken A’s
+  Schwellen schon.
+- **Jetziger Schutz (Standard):** Ein Neuron gilt als „vergessend“, sobald seine gefestigten
+  Leitungen *nicht mehr benutzt* werden. Nach einer kurzen Wartezeit (1000 Zeitschritte – so
+  lange kann es dauern, bis A ganz normal wieder an der Reihe ist) wächst der Schutz
+  innerhalb von 2000 Zeitschritten auf volle Stärke. Je mehr ein Neuron vergisst, desto
+  langsamer senkt es seine Schwelle. Bild: Ein Mitarbeiter in Elternzeit behält seinen
+  Schreibtisch, auch wenn er gerade nicht da ist.
+- **Dazu eine Untergrenze:** Ein vergessendes Neuron darf seine Schwelle nie unter 90 % des
+  Werts senken, den es vorher hatte. Das ist eine feste Grenze statt „nur langsamer“.
+- **Ergebnis:** Beim normalen Thermostat-Tempo ist der Zusammenstoß jetzt so klein wie ganz
+  ohne Thermostat. Die Untergrenze hilft zusätzlich, wenn der Thermostat sehr schnell
+  eingestellt ist. Zufälliges Rauschen holt A nicht mehr fälschlich zurück, und das
+  Wiederlernen bleibt genauso schnell.
 - Beim **Löschen** gilt derselbe Schutz (damit sich die Varianten nur im Dachboden
   unterscheiden). Dort hilft er wenig: Ist die Leitung gelöscht, ist auch der Schutz weg.
-- **Nächste Idee:** Den Schutz schon einschalten, sobald eine gefestigte Leitung *nicht mehr
-  benutzt* wird – nicht erst, wenn sie dünner wird.
+- **Noch offen:** Wenn sich die Muster stark überschneiden (die Hälfte der Eingänge ist
+  gleich), stoßen A und B weiter zusammen – auch ganz ohne Thermostat. Das liegt nicht an
+  den Schwellen, sondern daran, dass die Neuronen auf die *gemeinsamen* Eingänge hören.
+  Nächste Idee: Eingänge, die in vielen Mustern vorkommen, beim Lernen weniger zählen lassen,
+  damit sich die Neuronen auf das Besondere eines Musters spezialisieren.
 
 Die genauen Zahlen stehen in `RESULTS.md`.
 
@@ -222,7 +231,8 @@ Muster).
 | `homeo_ratio` | Wie langsam der Thermostat ist (größer = langsamer) | 200 |
 | `shadow_frac` | Wie stark der Schattenstrom sein muss, um zurückzuholen | 3 |
 | `protect_w` | Stärke des Schutzes für Neuronen, die gerade etwas vergessen | 0.5 |
-| `protect_src` | Was als „Vergessen“ zählt: 0 = nur Dachboden, 1 = auch dünner werdende Leitungen | 1 |
+| `protect_src` | Was als „Vergessen“ zählt: 0 = nur Dachboden, 1 = dünner werdende Leitungen, 2 = nicht mehr benutzte Leitungen | 2 |
+| `protect_floor` | Untergrenze: Schwelle eines vergessenden Neurons nie unter diesem Anteil des alten Werts | 0.9 |
 | `explore` | Neue Leitungen sprießen lassen (1) oder nicht (0) | 1 |
 | `pattern_overlap` | Wie sehr sich die Muster überschneiden (0 = gar nicht) | 0 |
 | `seed` | Startwert für den Zufall | 1 |

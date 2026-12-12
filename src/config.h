@@ -79,9 +79,17 @@
                                          "(0 = each neuron keeps its initial total)")    \
     X(float, protect_w,       0.5f,      "threshold LOWERING is divided by 1 + dormant "   \
                                          "weight / protect_w (reserved neurons; 0 = off)")\
-    X(u32,   protect_src,     1,         "weight used by protect_w: 0 = dormant weight, " \
+    X(u32,   protect_src,     2,         "weight used by protect_w: 0 = dormant weight, " \
                                          "1 = forgotten consolidated weight (decaying + " \
-                                         "dormant; dormant_pool.h)")                    \
+                                         "dormant; dormant_pool.h), 2 = disuse: "        \
+                                         "w_peak ramped by ticks since last use")        \
+    X(float, protect_floor,   0.9f,      "neurons with protection weight may not lower "  \
+                                         "their threshold below this * their threshold " \
+                                         "from before (0 = off)")                        \
+    X(u32,   protect_grace,   1000,      "protect_src 2: ticks without use before the "   \
+                                         "protection starts to ramp up")                 \
+    X(u32,   protect_ramp,    2000,      "protect_src 2: ticks from 0 to full w_peak "    \
+                                         "(grace + ramp = 3000 = decay_delay)")          \
     X(u32,   scale_mode,      1,         "0 = scale up and down, 1 = ceiling: only "       \
                                          "scale down (lets unused weights decay)")       \
     X(u32,   scale_recurrent, 0,         "1 = scaling also covers hidden->hidden "        \

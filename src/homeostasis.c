@@ -25,10 +25,12 @@ bool homeostasis_init(Homeostasis *h, const Network *net, const Config *cfg) {
     size_t N = net->n.n_total;
     h->target_in = calloc(N, sizeof *h->target_in);
     h->in_sum = calloc(N, sizeof *h->in_sum);
-    if (!h->target_in || !h->in_sum) {
+    h->thr_ref = calloc(N, sizeof *h->thr_ref);
+    if (!h->target_in || !h->in_sum || !h->thr_ref) {
         homeostasis_free(h);
         return false;
     }
+    for (size_t i = 0; i < N; i++) h->thr_ref[i] = net->n.threshold[i];
     sum_incoming(net, cfg, h->target_in);
     if (cfg->scale_target > 0.0f) {
         for (size_t i = 0; i < N; i++) h->target_in[i] = cfg->scale_target;
@@ -39,6 +41,7 @@ bool homeostasis_init(Homeostasis *h, const Network *net, const Config *cfg) {
 void homeostasis_free(Homeostasis *h) {
     free(h->target_in);
     free(h->in_sum);
+    free(h->thr_ref);
     *h = (Homeostasis){0};
 }
 
@@ -57,9 +60,20 @@ void homeostasis_step(Homeostasis *h, Network *net, const Config *cfg, uint32_t 
          * protection fades by itself as traces are reactivated or evicted. */
         if (d < 0.0f && dormant_w && cfg->protect_w > 0.0f) d /= 1.0f + dormant_w[i] / cfg->protect_w;
         float thr = n->threshold[i] + d;
+        /* Floor: a neuron that is forgetting something may not lower its
+         * threshold below protect_floor times its threshold from before
+         * (never pushes a threshold up that is already below the floor). */
+        /* "Forgetting" = protection weight of at least 10% of protect_w, so
+         * small leftovers on neurons in use do not freeze thr_ref. */
+        bool forgetting = dormant_w && dormant_w[i] >= 0.1f * cfg->protect_w;
+        if (d < 0.0f && forgetting && cfg->protect_floor > 0.0f) {
+            float floor = cfg->protect_floor * h->thr_ref[i];
+            if (thr < floor) thr = n->threshold[i] > floor ? floor : n->threshold[i];
+        }
         if (thr < cfg->thr_min) thr = cfg->thr_min;
         if (thr > cfg->thr_max) thr = cfg->thr_max;
         n->threshold[i] = thr;
+        if (!forgetting) h->thr_ref[i] = thr;
     }
 
     /* 2. Synaptic scaling. First compute one factor per target neuron, then

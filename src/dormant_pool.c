@@ -176,11 +176,20 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
                 network_remove_synapse(net, pre, j);
                 continue;
             }
-            /* Forgotten consolidated weight of a synapse that stays active:
-             * consolidated, unused (the decay criterion) and below its peak. */
-            if (s->w_peak >= cfg->pool_min_peak && s->w < s->w_peak &&
-                tick - s->last_active > cfg->decay_delay) {
-                forgot[s->post] += s->w_peak - s->w;
+            /* Forgotten consolidated weight of a synapse that stays active
+             * (see dormant_pool.h). Only consolidated synapses count. */
+            if (s->w_peak >= cfg->pool_min_peak) {
+                uint32_t unused = tick - s->last_active;
+                if (cfg->protect_src == 2) {
+                    /* disuse: w_peak * clamp((unused - grace) / ramp, 0, 1) */
+                    if (unused > cfg->protect_grace) {
+                        float f = (float)(unused - cfg->protect_grace) / (float)cfg->protect_ramp;
+                        forgot[s->post] += s->w_peak * (f < 1.0f ? f : 1.0f);
+                    }
+                } else if (s->w < s->w_peak && unused > cfg->decay_delay) {
+                    /* decay: the part of w_peak lost since decay started */
+                    forgot[s->post] += s->w_peak - s->w;
+                }
             }
             j++;
         }

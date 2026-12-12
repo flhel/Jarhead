@@ -83,6 +83,12 @@
  *      ordinary LTD fluctuations on active neurons out. With forget_mode 1
  *      (delete) only the decaying part exists and drops to 0 when the
  *      synapse is deleted. Recomputed in every maintenance pass.
+ *   protect_src 2: "disuse": like 1, but an active consolidated synapse
+ *      counts as soon as it stops being used, not when it starts to decay:
+ *          w_peak * clamp((tick - last_active - protect_grace) / protect_ramp, 0, 1)
+ *      protect_grace keeps synapses of a pattern that is still shown (A
+ *      returns every few presentations) out; with the defaults the ramp
+ *      reaches full w_peak at 3000 ticks, when decay starts.
  *
  * Pool storage: a fixed array of entries. Free slots form a list; the stored
  * entries form an age list (oldest first), one list per post neuron and one
