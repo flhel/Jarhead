@@ -124,6 +124,9 @@ typedef struct {
     float     *dorm_w;              /* per neuron: total dormant weight of traces onto it */
     float     *dorm_wthr;           /* per neuron: sum of w * thr over those traces */
     float     *forgot_w;            /* per neuron: forgotten consolidated weight (see above) */
+    float     *in_floor;            /* per neuron: input weight floor (w_in_floor, or
+                                       relative: see w_in_floor_rel) */
+    float     *in_cnt;              /* scratch for update_in_floor() */
     float     *cons_thr;            /* per neuron: w_peak needed to count as consolidated
                                        (pool_min_peak, or relative: see cons_rel) */
     float     *shadow_peak;         /* per neuron: max shadow/threshold since last

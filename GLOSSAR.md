@@ -18,6 +18,7 @@ Verweise auf Experimente nennen den Abschnitt in `RESULTS.md`:
 | **[R3]** | „B learning and the corrected A/B collision“ |
 | **[R4]** | „Capacity, synapse-level protection, auto target_rate, IDF“ |
 | **[R5]** | „Main configuration `main512`; IDF with relative consolidation“ |
+| **[R6]** | „Novel-pattern fade test, phase-2 length and input floor under IDF“ |
 
 Ältere Messungen (Schritte 1–5b, vor `RESULTS.md`) stehen als Kommentar direkt im Code;
 dann ist die Datei angegeben.
@@ -196,6 +197,15 @@ dürfen weiter darunter fallen (sonst gäbe es kein Vergessen).
 - **Einstellung:** `--w_in_floor` (0.03; 0 = aus).
 - **Im Code:** `src/dormant_pool.c` – `memory_maintenance()` (einmal pro Pflege-Durchgang).
 - **Warum / Beleg:** Ohne sie wurde B **nie** gelernt: B’s Eingänge waren in Phase 1 still und wurden auf ~0.001 abgeschwächt. Mit ihr lernt B in 8/8 Läufen [R3]. Nebenwirkung: nie gefestigte Eingangs-Synapsen sitzen genau auf `dormant_thresh` und werden nicht mehr beschnitten. Mit IDF zusammen hält sie A am Leben (siehe IDF) [R4], [R5].
+
+### Eingangs-Untergrenze, relativ (`w_in_floor_rel`)
+Variante der Eingangs-Untergrenze: Jedes Neuron bekommt seine eigene Untergrenze, nämlich
+`w_in_floor_rel` × das mittlere Gewicht seiner Eingangs-Leitungen, aber nie mehr als
+`w_in_floor`. Lernt ein Neuron nur kleine Gewichte (wie mit IDF), sinkt seine Untergrenze mit;
+freie Neuronen behalten die volle Untergrenze, damit neue Muster lernbar bleiben.
+- **Einstellung:** `--w_in_floor_rel` (0 = aus).
+- **Im Code:** `src/dormant_pool.c` – `update_in_floor()`, `memory_maintenance()`.
+- **Warum / Beleg:** Mit IDF lagen gelernte Gewichte (~0.05) kaum über der festen Untergrenze (0.03), sodass Vergessen kaum etwas wegnehmen konnte [R5]. Ergebnis: Weder die relative noch eine niedrigere feste Untergrenze lässt A nach dem neuen Test verblassen – die Untergrenze ist nicht der Grund [R6]. Bleibt aus.
 
 ### IDF-Gewichtung (`idf_ref`, `idf_mode`, `idf_alpha`)
 Idee aus der Textsuche („inverse document frequency“): Ein Wort, das in jedem Text vorkommt,
@@ -515,12 +525,23 @@ Die Muster C und D sind in allen drei Phasen dabei. So kann man jederzeit prüfe
 A (oder B) von anderen Mustern unterscheidet, und das Netz hat immer etwas zu tun.
 - **Im Code:** `src/experiment.c` – `evaluate()` (`margin_dist`), `checkpoint()`.
 
-### fad / rch (Tabellenspalten)
-`fad` = in wie vielen Läufen A beim Test wirklich vergessen war (Margin unter dem Ziel).
-`rch` = in wie vielen Läufen A in Phase 3 das Kriterium erreichte. `rch2` = dasselbe für B in
-Phase 2.
+### fad / fadN / rch (Tabellenspalten)
+`fad` = in wie vielen Läufen A beim Test nach dem *alten* Maßstab vergessen war (Margin unter
+80 % von A’s eigener Margin). `fadN` = dasselbe nach dem *neuen* Maßstab: A’s Margin ist nicht
+höher als die des nie gelernten Musters F („-“, wenn es kein F gab). `rch` = in wie vielen
+Läufen A in Phase 3 das Kriterium erreichte; `rch2` = dasselbe für B in Phase 2.
 - **Im Code:** `scripts/aba_agg.awk`, `scripts/b_agg.awk`.
-- **Warum:** Ist `fad` klein, wurde A nicht vergessen, und Ersparnis-Zahlen sind bedeutungslos (so bei `ltd_gate` [R3] und IDF [R4], [R5]).
+- **Warum / Beleg:** Ist A nicht vergessen, sind Ersparnis-Zahlen bedeutungslos (so bei `ltd_gate` [R3] und IDF [R4], [R5]). Der alte Maßstab war zu großzügig: Bei Überlappung 0.5 meldete er 8/8 vergessen, der neue 0/8 [R6].
+
+### Neues Muster F (novel probe)
+Ein fünftes Muster, das das Netz **nie** lernt. Es wird nur zweimal eingefroren gezeigt: am
+Anfang von Phase 2 und direkt vor A’s Test. Seine Margin (Antwort am Ende gegen Antwort am
+Anfang, minus Ähnlichkeit zu C und D) zeigt, wie „wiedererkannt“ ein Muster aussieht, das gar
+nicht gelernt wurde – das ist die Messlatte für „vergessen“. Wie ein Vergleichsfoto eines
+Fremden: Erkennt man A nicht besser als ihn, hat man A vergessen.
+- **Einstellung:** `--novel_probe` (1). Braucht Platz für F’s eigene Eingänge, also eine Überlappung > 0 bei den Standardgrößen; sonst gibt es kein F und die Spalte zeigt „-“. Phase 2 wird um die 2 eingefrorenen Präsentationen verlängert, damit B, C und D gleich oft kommen.
+- **Im Code:** `src/experiment.c` – `experiment_novel_fits()`, `evaluate_novel()`, `make_patterns()` (Zeile für F); RESULT-Felder `novel_d`, `novel_a`.
+- **Warum / Beleg:** Der alte Vergessens-Test war verfälscht: Ein kaum gelerntes Muster erreicht schon ~0.4–0.5 [R5]. Mit F zeigte sich: Ohne IDF ist A nach 80 Präsentationen noch nicht vergessen, nach 160 schon; mit IDF auch nach 240 nicht [R6].
 
 ### Lernfläche (lrn1 / lrn2)
 Mittlere Margin über die ersten 10 Präsentationen eines neuen Musters (A in Phase 1, B in
@@ -538,7 +559,7 @@ Die Forschungsfrage in Zahlen: Ticks bis zum Kriterium beim ersten Lernen geteil
 beim Wiederlernen. 100 heißt: Wiederlernen ist 100-mal schneller. Gezählt in Schritten von
 10 Ticks, daher springen große Werte stark (10 statt 20 Ticks halbiert die Zahl).
 - **Im Code:** `src/experiment.c` – `experiment_print_aba()`; Spalten `sav(C,D)`, `sav(all)`.
-- **Beleg:** Pool ~60–115, Löschen ~7–9 [R1]–[R5]. Nur gültig, wenn A vorher vergessen war (`fad`).
+- **Beleg:** Pool ~60–115, Löschen ~7–9 [R1]–[R5]. Nur gültig, wenn A vorher wirklich vergessen war (`fadN`, siehe „Neues Muster F“). Ohne IDF bei Überlappung 0.5 und doppelt langer Phase 2: Pool lernt A in 8/8 Läufen wieder, Löschen in 0/8 [R6].
 
 ### Muster-Überlappung (pattern_overlap)
 Anteil der aktiven Eingänge eines Musters, den *alle* Muster gemeinsam haben. 0 = völlig
@@ -568,7 +589,7 @@ Gewichtsänderung, keine Homöostase, kein Zurückholen). So sieht man, ob A wir
 wurde, ohne es dabei neu zu lernen.
 - **Einstellung:** `--probe` (1).
 - **Im Code:** `src/experiment.c` – `experiment_is_probe()`; `src/main.c` (eingefrorener Tick, `print_probe()`).
-- **Vorsicht:** Der Test vergleicht Antwort-*Formen*; ein kaum gelerntes Muster erreicht schon ~0.4–0.5, nahe am Ziel (~0.56) [R5].
+- **Vorsicht:** Der Test vergleicht Antwort-*Formen*; ein kaum gelerntes Muster erreicht schon ~0.4–0.5, nahe am alten Ziel (~0.56) [R5]. Deshalb gibt es jetzt den Vergleich mit dem nie gelernten Muster F (`fadN`) [R6].
 
 ### Ticks bis zum Kriterium (ticks to criterion, t1 / t3)
 Wie viele A-Ticks (nur Präsentationszeit von A, ohne Pausen und andere Muster) vergehen, bis

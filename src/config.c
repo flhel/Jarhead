@@ -216,6 +216,7 @@ bool config_validate(const Config *c, FILE *err) {
                 "protect_src must be 0, 1 or 2, protect_ramp > 0");
     ok &= check(c->ltd_gate >= 0.0f && c->w_in_floor >= 0.0f && c->w_in_floor < c->w_max, err,
                 "ltd_gate must be >= 0, w_in_floor in [0, w_max)");
+    ok &= check(c->w_in_floor_rel >= 0.0f, err, "w_in_floor_rel must be >= 0");
     ok &= check(c->protect_ltp <= 1, err, "protect_ltp must be 0 or 1");
     ok &= check(c->idf_ref >= 0.0f && c->idf_alpha > 0.0f && c->idf_alpha <= 1.0f, err,
                 "idf_ref must be >= 0, idf_alpha in (0, 1]");
@@ -226,6 +227,7 @@ bool config_validate(const Config *c, FILE *err) {
                 "protect_floor must be in [0, 1]");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");
     ok &= check(c->protocol <= 1, err, "protocol must be 0 or 1");
+    ok &= check(c->novel_probe <= 1, err, "novel_probe must be 0 or 1");
     ok &= check(c->protocol == 0 || (c->n_patterns == 4 && c->p1_presentations > 0 &&
                                       c->p2_presentations > 0 && c->p3_presentations > 0), err,
                 "protocol 1 needs n_patterns = 4 and non-empty phases");

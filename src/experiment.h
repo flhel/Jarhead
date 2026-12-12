@@ -73,6 +73,7 @@ typedef struct {
     /* Filled by main.c (not by experiment_observe), < 0 if undefined: */
     double   thr_a;        /* mean threshold of A's original assembly */
     double   prot_a;       /* mean protection weight of A's original assembly (main.c) */
+    int      novel;        /* 1 = frozen probe of the never-learned pattern F */
 } PresentationResult;
 
 /* One closed assembly window (5 cycles). */
@@ -105,6 +106,16 @@ typedef struct {
     uint8_t *orig_a;     /* per hidden neuron: 1 = selective A neuron (pref A, SI > 0.5)
                             at A's last presentation before the withhold window */
     uint32_t probe_index; /* presentation shown as frozen A probe, or UINT32_MAX */
+    /* Novel-pattern control (novel_probe, A/B/A): a pattern F (row n_patterns of
+     * patterns[]) that is never shown for learning, only as two frozen probes:
+     * at the start of phase 2 (novel_idx[0]) and just before A's probe
+     * (novel_idx[1]). F's margin = cos(F now, F at the start of phase 2) - max
+     * cos(F now, other patterns' last responses), i.e. the same measure as A's
+     * probe margin over the same time gap, but for a pattern never learned:
+     * the level of "forgotten". UINT32_MAX = no F (off, or no room for F's inputs). */
+    uint32_t novel_idx[2];
+    uint32_t *novel_ref;     /* F's counts at its first probe */
+    double   novel_margin[2]; /* F's margin at the second probe: [0] vs C, D; [1] vs all; < -1.5 undefined */
     /* A/B/A criterion (evaluated after the run, experiment_print_aba):
      * during every A (and B) presentation the margin of the counts accumulated so far
      * is recorded at checkpoints every crit_check ticks, in two versions:
@@ -148,6 +159,11 @@ void experiment_print_summary(const Experiment *ex, Network *net, const Config *
 
 /* A/B/A result (protocol 1): criterion, probe, code preservation; also one
  * machine-readable "RESULT," line for aggregating seeds. */
+/* True if the novel pattern F is used: protocol 1, novel_probe on, and F's
+ * unique inputs fit next to the other patterns' (needs pattern_overlap > 0
+ * with the default sizes). main.c lengthens phase 2 by its 2 probes. */
+bool experiment_novel_fits(const Config *cfg);
+
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
                           uint32_t unprot_probe, uint32_t prot_probe, const double b_share[4]);
 

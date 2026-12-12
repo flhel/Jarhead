@@ -349,3 +349,63 @@ pattern survives. The fade test is also partly confounded: it compares response 
 **Open.** To test savings with IDF at overlap 0.5, A must be forgotten first: e.g. a longer
 phase 2, or a fade criterion relative to a never-seen pattern instead of the fixed 80% of
 A's own margin.
+
+---
+
+## 2026-12-12 — Novel-pattern fade test, phase-2 length and input floor under IDF
+
+All runs: `--preset=main512`, overlap 0.5, 8 seeds. "IDF" = idf_ref 0.2, idf_mode 1,
+cons_rel 0.5. Outputs: `results/fadelen/`, `results/floorvar/`.
+
+**New fade test (`novel_probe`, on by default).** A fifth pattern F is never learned and is
+shown only as two frozen probes: at the start of phase 2 and just before A's probe. F's
+margin (its end response vs its start response, minus the similarity to C, D) is the level
+of a pattern the network never knew, over the same time gap as A's. A counts as faded
+(`fadN`) when A's probe margin <= F's margin. The old test (`fad`: below 80% of A's own
+margin) stays as a secondary column. F needs its own inputs, so it exists only when
+patterns overlap (at overlap 0 the four patterns use all 64 inputs; there the column shows
+"-" and runs are unchanged). Phase 2 is lengthened by the 2 frozen probes, so B, C and D
+are shown as often as before.
+
+**Phase-2 length** (pool; delete is the same within noise for the margins):
+
+| phase 2 | plain: A probe / F | plain: fad / fadN | IDF: A probe / F | IDF: fad / fadN |
+|---|---|---|---|---|
+| 1× (80) | 0.36 / 0.25 | 8 / **0** | 0.74 / 0.45 | 0 / 0 |
+| 2× (160) | 0.02 / 0.22 | 8 / **8** | 0.57 / 0.35 | 3 / 0 |
+| 3× (240) | −0.03 / 0.18 | 8 / **8** | 0.43 / 0.29 | 8 / 0 |
+
+- The old test was too generous: at 1× it called A forgotten in 8/8 runs without IDF, the
+  novel test in 0/8.
+- Without IDF, forgetting is slow but complete by 2×. Then savings are clear: the pool
+  relearns A in 8/8 runs (savings vs C,D 5.6 at 2×, 13 at 3×; cos_ref 0.81), **delete never
+  reaches the criterion in phase 3 (0/8)** (cos_ref 0.60–0.65; area(C,D) pool 0.44–0.48 vs
+  delete 0.26).
+- With IDF, A's lead over F shrinks (0.29 → 0.22 → 0.14) but A has not faded even at 3×.
+- Long phase 2 with the pool: noise reactivations appear (react_whld up to 5.9 with IDF at
+  3×) and unprotected neurons drop (IDF 3×: ~44 of 512).
+
+**Input floor under IDF** (`w_in_floor` 0.015 / 0.01, and the new relative floor
+`w_in_floor_rel` 0.3 = per neuron min(w_in_floor, 0.3 × mean input weight)):
+
+| IDF, phase 2 2× | floor 0.03 | 0.015 | 0.01 | relative 0.3 |
+|---|---|---|---|---|
+| A probe / F | 0.57 / 0.35 | 0.48 / 0.26 | 0.51 / 0.32 | 0.51 / 0.15 |
+| fad / fadN (pool) | 3 / 0 | 8 / 0 | 8 / 0 | 7 / 0 |
+| pool: savings vs C,D / cos_ref / area(all) | 139 / 0.81 / 0.71 | 101 / 0.77 / 0.89 | 108 / 0.79 / 0.90 | 100 / 0.76 / 0.74 |
+| delete: savings vs C,D / cos_ref / area(all) | 168 / 0.73 / 0.81 | 17 / 0.53 / 0.86 | 19 / 0.56 / 0.86 | 23 / 0.59 / 0.82 |
+| free neurons after phase 1 | 114 | 104 | 99 | 103 |
+| B from A's old / free / forgetting (pool) | 42% / 37% / 93% | 46% / 39% / 90% | 46% / 39% / 85% | 55% / 32% / 91% |
+
+- No floor variant makes A fade by the novel test, at 1× or 2×. Lowering the floor changes
+  A's probe margin only a little (0.57 → 0.48–0.51), so the weight range is **not** what
+  keeps A alive under IDF.
+- By the old test, the lower floors do "fade" A (8/8 at 2×), and pool vs delete then looks
+  like a large savings effect (≈100 vs ≈18) with good A-vs-B separation (0.89 vs 0.86), but
+  the novel test says A was not really forgotten, so this is not a valid savings result.
+- At 1× the lower floors also improve A's selectivity on return (area(C,D) 0.86 → 0.94).
+
+**Open.** What keeps A's code alive under IDF is still unknown. Candidates to test next:
+the threshold protection (A's neurons keep their thresholds while others drift), recurrent
+synapses inside A's assembly, or simply slower forgetting (the A–F gap still shrinks with
+phase length; 4–5× may suffice).

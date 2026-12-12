@@ -73,6 +73,8 @@
                                          "(per presentation)")                          \
     X(float, w_in_floor,      0.03f,     "never-consolidated input synapses are kept at " \
                                          "or above this weight (0 = off)")               \
+    X(float, w_in_floor_rel,  0.0f,      "relative input floor: per neuron min(w_in_floor,"\
+                                         " this * mean input weight) (0 = off)")        \
     X(float, a_plus_rec,      0.010f,    "LTP rate, hidden->hidden synapses (0 = fixed)")\
     X(float, a_minus_rec,     0.024f,    "LTD rate, hidden->hidden synapses")            \
     X(u32,   stdp_soft,       0,         "0 = additive STDP + clip, 1 = soft bounds")    \
@@ -169,6 +171,9 @@
     X(u32,   p1_presentations, 80,       "A/B/A phase 1: A, C, D")                         \
     X(u32,   p2_presentations, 80,       "A/B/A phase 2: B, C, D (A absent; ends with probe)")\
     X(u32,   p3_presentations, 100,      "A/B/A phase 3: A, B, C, D")                      \
+    X(u32,   novel_probe,     1,         "A/B/A: 2 frozen probes of a never-learned "     \
+                                         "pattern F (start/end of phase 2) as the level "\
+                                         "of 'forgotten'; needs room for F's inputs")    \
     X(float, crit_frac,       0.8f,      "criterion: margin >= crit_frac * A's own margin "\
                                          "at the end of phase 1 (self-calibrating) ...")\
     X(u32,   crit_check_ticks, 10,       "margin checked every this many ticks within "  \

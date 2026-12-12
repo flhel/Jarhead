@@ -16,16 +16,19 @@ bool pool_init(DormantPool *pool, const Config *cfg, uint32_t n_total, uint32_t 
     pool->dorm_wthr = calloc(n_total, sizeof *pool->dorm_wthr);
     pool->forgot_w = calloc(n_total, sizeof *pool->forgot_w);
     pool->cons_thr = malloc(n_total * sizeof *pool->cons_thr);
+    pool->in_floor = malloc(n_total * sizeof *pool->in_floor);
+    pool->in_cnt = malloc(n_total * sizeof *pool->in_cnt);
     pool->shadow_peak = calloc(n_total, sizeof *pool->shadow_peak);
     pool->react_watch_post = calloc(n_total, sizeof *pool->react_watch_post);
     if (!pool->e || !pool->post_head || !pool->pre_head || !pool->shadow || !pool->dorm_w ||
-        !pool->dorm_wthr || !pool->forgot_w || !pool->cons_thr ||
+        !pool->dorm_wthr || !pool->forgot_w || !pool->cons_thr || !pool->in_floor || !pool->in_cnt ||
         !pool->shadow_peak || !pool->react_watch_post) {
         pool_free(pool);
         return false;
     }
     for (uint32_t i = 0; i < n_total; i++) pool->post_head[i] = pool->pre_head[i] = -1;
     for (uint32_t i = 0; i < n_total; i++) pool->cons_thr[i] = cfg->pool_min_peak;
+    for (uint32_t i = 0; i < n_total; i++) pool->in_floor[i] = cfg->w_in_floor;
     /* All slots start on the free list: 0 -> 1 -> ... -> capacity-1 -> end. */
     for (uint32_t i = 0; i < pool->capacity; i++) {
         pool->e[i].next_age = (i + 1 < pool->capacity) ? (int32_t)(i + 1) : -1;
@@ -44,6 +47,8 @@ void pool_free(DormantPool *pool) {
     free(pool->dorm_wthr);
     free(pool->forgot_w);
     free(pool->cons_thr);
+    free(pool->in_floor);
+    free(pool->in_cnt);
     free(pool->shadow_peak);
     free(pool->react_watch_post);
     *pool = (DormantPool){0};
@@ -156,9 +161,31 @@ static void update_cons_thr(DormantPool *pool, const Network *net, const Config 
     }
 }
 
+/* Relative input floor (w_in_floor_rel > 0): per neuron, the floor is
+ * min(w_in_floor, w_in_floor_rel * mean weight of its input synapses), so on a
+ * neuron whose learned input weights are small (IDF) the floor sits clearly
+ * below them, while neurons with normal or no learning keep w_in_floor. */
+static void update_in_floor(DormantPool *pool, const Network *net, const Config *cfg) {
+    float *sum = pool->in_floor; /* first the weight sum, then the floor */
+    float *cnt = pool->in_cnt;   /* number of input synapses per neuron */
+    for (uint32_t i = 0; i < net->n.n_total; i++) sum[i] = cnt[i] = 0.0f;
+    for (uint32_t pre = 0; pre < net->n.n_input; pre++) {
+        const Synapse *out = &net->s.syn[(size_t)pre * net->s.max_out];
+        for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
+            sum[out[j].post] += out[j].w;
+            cnt[out[j].post] += 1.0f;
+        }
+    }
+    for (uint32_t i = 0; i < net->n.n_total; i++) {
+        float rel = cnt[i] > 0.0f ? cfg->w_in_floor_rel * sum[i] / cnt[i] : cfg->w_in_floor;
+        sum[i] = rel < cfg->w_in_floor ? rel : cfg->w_in_floor;
+    }
+}
+
 void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint32_t tick) {
     if ((tick + 1) % cfg->decay_interval != 0) return;
     if (cfg->cons_rel > 0.0f) update_cons_thr(pool, net, cfg);
+    if (cfg->w_in_floor_rel > 0.0f) update_in_floor(pool, net, cfg);
     const float keep = 1.0f - cfg->decay_rate;
     float *forgot = pool->forgot_w;
     for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] = 0.0f;
@@ -175,8 +202,8 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
              * w_in_floor whatever lowered it (depression, decay, scaling), so
              * a pattern never seen before keeps some drive. Consolidated
              * synapses may still fall below it and go dormant (forgetting). */
-            if (pre < net->n.n_input && s->w < cfg->w_in_floor && !pool_consolidated(pool, s))
-                s->w = cfg->w_in_floor;
+            if (pre < net->n.n_input && s->w < pool->in_floor[s->post] && !pool_consolidated(pool, s))
+                s->w = pool->in_floor[s->post];
             /* A sprouted synapse "survives" once it consolidates. */
             if (s->sprouted == 1 && pool_consolidated(pool, s)) {
                 s->sprouted = 2;
