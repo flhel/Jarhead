@@ -1,5 +1,9 @@
 # Jarhead – einfach erklärt
 
+> Unbekannter Begriff? Alle Fachwörter, Einstellungen und Messgrößen stehen im
+> **[Glossar](GLOSSAR.md)** – mit Erklärung, Standardwert, Stelle im Code und dem Experiment,
+> das ihre Wirkung gezeigt hat.
+
 ## Worum geht es?
 
 Jarhead ist ein kleines künstliches „Gehirn“ in C. Es lernt ohne Lehrer (niemand sagt ihm,
