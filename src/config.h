@@ -103,6 +103,8 @@
                                          "w_peak ramped by ticks since last use")        \
     X(u32,   protect_ltp,     0,         "1 = input LTP onto a forgetting neuron is "     \
                                          "divided by the same factor (learning.h)")      \
+    X(u32,   protect_in_only, 0,         "1 = only input synapses (and input traces) "   \
+                                         "count toward the protection weight")           \
     X(float, protect_floor,   0.9f,      "neurons with protection weight may not lower "  \
                                          "their threshold below this * their threshold " \
                                          "from before (0 = off)")                        \
@@ -121,6 +123,8 @@
     X(u32,   decay_interval,  10,        "ticks between maintenance passes")             \
     X(u32,   decay_delay,     3000,      "ticks without use before decay starts")        \
     X(float, decay_rate,      0.002f,    "fraction of weight lost per pass once unused") \
+    X(float, decay_rate_in,   0.0f,      "decay rate for input synapses only (0 = same "  \
+                                         "as decay_rate)")                               \
     X(float, dormant_thresh,  0.03f,     "weight below which a synapse goes dormant")    \
     X(float, consolidation_rate, 0.002f, "per pass: w_peak += rate * (w - w_peak) "       \
                                          "while w > w_peak")                             \

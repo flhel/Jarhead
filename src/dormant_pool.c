@@ -13,6 +13,7 @@ bool pool_init(DormantPool *pool, const Config *cfg, uint32_t n_total, uint32_t 
     pool->pre_head = malloc(n_total * sizeof *pool->pre_head);
     pool->shadow = calloc(n_total, sizeof *pool->shadow);
     pool->dorm_w = calloc(n_total, sizeof *pool->dorm_w);
+    pool->dorm_w_in = calloc(n_total, sizeof *pool->dorm_w_in);
     pool->dorm_wthr = calloc(n_total, sizeof *pool->dorm_wthr);
     pool->forgot_w = calloc(n_total, sizeof *pool->forgot_w);
     pool->cons_thr = malloc(n_total * sizeof *pool->cons_thr);
@@ -20,7 +21,7 @@ bool pool_init(DormantPool *pool, const Config *cfg, uint32_t n_total, uint32_t 
     pool->in_cnt = malloc(n_total * sizeof *pool->in_cnt);
     pool->shadow_peak = calloc(n_total, sizeof *pool->shadow_peak);
     pool->react_watch_post = calloc(n_total, sizeof *pool->react_watch_post);
-    if (!pool->e || !pool->post_head || !pool->pre_head || !pool->shadow || !pool->dorm_w ||
+    if (!pool->e || !pool->post_head || !pool->pre_head || !pool->shadow || !pool->dorm_w || !pool->dorm_w_in ||
         !pool->dorm_wthr || !pool->forgot_w || !pool->cons_thr || !pool->in_floor || !pool->in_cnt ||
         !pool->shadow_peak || !pool->react_watch_post) {
         pool_free(pool);
@@ -44,6 +45,7 @@ void pool_free(DormantPool *pool) {
     free(pool->pre_head);
     free(pool->shadow);
     free(pool->dorm_w);
+    free(pool->dorm_w_in);
     free(pool->dorm_wthr);
     free(pool->forgot_w);
     free(pool->cons_thr);
@@ -91,9 +93,11 @@ static void pool_remove(DormantPool *pool, int32_t i) {
      * (avoids float drift from repeated add/subtract). */
     if (pool->post_head[e->post] < 0) {
         pool->dorm_w[e->post] = 0.0f;
+        pool->dorm_w_in[e->post] = 0.0f;
         pool->dorm_wthr[e->post] = 0.0f;
     } else {
         pool->dorm_w[e->post] -= e->w;
+        if (e->pre < pool->n_input) pool->dorm_w_in[e->post] -= e->w;
         pool->dorm_wthr[e->post] -= e->w * e->thr;
     }
 }
@@ -125,6 +129,7 @@ static void pool_store(DormantPool *pool, uint32_t pre, uint32_t post, float w, 
     pool->count++;
     pool->went_dormant[kind_of(pool, pre)]++;
     pool->dorm_w[post] += w;
+    if (pre < pool->n_input) pool->dorm_w_in[post] += w;
     pool->dorm_wthr[post] += w * thr;
 }
 
@@ -187,6 +192,8 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
     if (cfg->cons_rel > 0.0f) update_cons_thr(pool, net, cfg);
     if (cfg->w_in_floor_rel > 0.0f) update_in_floor(pool, net, cfg);
     const float keep = 1.0f - cfg->decay_rate;
+    /* decay_rate_in > 0: separate decay rate for input synapses */
+    const float keep_in = cfg->decay_rate_in > 0.0f ? 1.0f - cfg->decay_rate_in : keep;
     float *forgot = pool->forgot_w;
     for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] = 0.0f;
     for (uint32_t pre = 0; pre < net->n.n_total; pre++) {
@@ -197,13 +204,21 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
         while (j < net->s.out_count[pre]) {
             Synapse *s = &out[j];
             if (s->w > s->w_peak) s->w_peak += cfg->consolidation_rate * (s->w - s->w_peak);
-            if (cfg->decay && tick - s->last_active > cfg->decay_delay) s->w *= keep;
+            /* audit: weight changes of tracked synapses by cause (network.h) */
+            const bool tracked = audit_tracks(net, pre, s->post);
+            if (cfg->decay && tick - s->last_active > cfg->decay_delay) {
+                float k = pre < net->n.n_input ? keep_in : keep;
+                if (tracked) net->audit->decay += s->w * (1.0f - k);
+                s->w *= k;
+            }
             /* Input weight floor: a never-consolidated input synapse is held at
              * w_in_floor whatever lowered it (depression, decay, scaling), so
              * a pattern never seen before keeps some drive. Consolidated
              * synapses may still fall below it and go dormant (forgetting). */
-            if (pre < net->n.n_input && s->w < pool->in_floor[s->post] && !pool_consolidated(pool, s))
+            if (pre < net->n.n_input && s->w < pool->in_floor[s->post] && !pool_consolidated(pool, s)) {
+                if (tracked) net->audit->floor += pool->in_floor[s->post] - s->w;
                 s->w = pool->in_floor[s->post];
+            }
             /* A sprouted synapse "survives" once it consolidates. */
             if (s->sprouted == 1 && pool_consolidated(pool, s)) {
                 s->sprouted = 2;
@@ -220,6 +235,7 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
                 tick - s->last_strong > cfg->probation_ticks) {
                 pool->pruned_unused[kind_of(pool, pre)]++;
                 if (s->sprouted == 1) pool->sprout_pruned++;
+                if (tracked) net->audit->removed += s->w;
                 network_remove_synapse(net, pre, j);
                 continue;
             }
@@ -232,12 +248,13 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
                 if (cfg->forget_mode == 2)
                     pool_store(pool, pre, s->post, s->w_peak, tick, net->n.threshold[s->post]);
                 else pool->pruned[kind_of(pool, pre)]++;
+                if (tracked) net->audit->removed += s->w;
                 network_remove_synapse(net, pre, j);
                 continue;
             }
             /* Forgotten consolidated weight of a synapse that stays active
              * (see dormant_pool.h). Only consolidated synapses count. */
-            if (pool_consolidated(pool, s)) {
+            if (pool_consolidated(pool, s) && (!cfg->protect_in_only || pre < net->n.n_input)) {
                 uint32_t unused = tick - s->last_active;
                 if (cfg->protect_src == 2) {
                     /* disuse: w_peak * clamp((unused - grace) / ramp, 0, 1) */
@@ -253,8 +270,10 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
             j++;
         }
     }
-    /* Dormant traces count with their full consolidated weight. */
-    for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] += pool->dorm_w[i];
+    /* Dormant traces count with their full consolidated weight (input traces
+     * only with protect_in_only). */
+    const float *dorm = cfg->protect_in_only ? pool->dorm_w_in : pool->dorm_w;
+    for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] += dorm[i];
 }
 
 /* ---- reactivation ------------------------------------------------------------ */
@@ -295,6 +314,7 @@ static bool reactivate_entry(DormantPool *pool, Network *net, const Config *cfg,
         *s = (Synapse){.post = e.post, .w = w};
     }
     s->w_peak = e.w;       /* keeps its consolidated weight */
+    if (audit_tracks(net, e.pre, e.post)) net->audit->react += s->w;
     s->last_active = tick; /* fresh grace period before decay */
     s->last_strong = tick; /* and before pruning */
     s->sprouted = 0;

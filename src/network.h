@@ -73,6 +73,27 @@ typedef struct {
     uint32_t id;
 } Candidate;
 
+/*
+ * Weight audit (diagnostics): sums up, per cause, how the weights of a chosen
+ * set of input synapses change while 'on' is set. Tracked: synapses from an
+ * input in pre_mask (n_input bytes) onto a hidden neuron in post_mask
+ * (n_total bytes). Used to see whether A's input weights onto A's original
+ * neurons fall in phase 2 through depression or through decay (main.c).
+ * Each module adds its own changes; with net->audit == NULL nothing is done.
+ */
+typedef struct {
+    const uint8_t *pre_mask;
+    const uint8_t *post_mask;
+    bool   on;
+    double ltp;       /* weight gained by learning (input rule) */
+    double ltd;       /* weight lost by learning (depression) */
+    double decay;     /* weight lost by decay of unused synapses */
+    double scale;     /* weight lost by synaptic scaling */
+    double floor;     /* weight added by the input floor */
+    double removed;   /* weight still left when the synapse left (dormant or pruned) */
+    double react;     /* weight added by reactivation from the dormant pool */
+} WeightAudit;
+
 typedef struct {
     Neurons  n;
     Synapses s;
@@ -81,7 +102,15 @@ typedef struct {
     /* Scratch buffer for the energy budget, refilled every tick. */
     Candidate *cand;
     uint32_t   n_cand;
+
+    WeightAudit *audit; /* NULL = no weight audit (default) */
 } Network;
+
+/* True if the synapse pre -> post is tracked by an active weight audit. */
+static inline bool audit_tracks(const Network *net, uint32_t pre, uint32_t post) {
+    const WeightAudit *a = net->audit;
+    return a && a->on && pre < net->n.n_input && a->pre_mask[pre] && a->post_mask[post];
+}
 
 /* Per-tick summary used for logging. Means are over hidden neurons only. */
 typedef struct {

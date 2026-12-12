@@ -122,6 +122,7 @@ typedef struct {
     int32_t   *pre_head;            /* per neuron: first entry with that pre, or -1 */
     float     *shadow;              /* per neuron: shadow potential (trigger 1) */
     float     *dorm_w;              /* per neuron: total dormant weight of traces onto it */
+    float     *dorm_w_in;           /* per neuron: the same, input traces only (protect_in_only) */
     float     *dorm_wthr;           /* per neuron: sum of w * thr over those traces */
     float     *forgot_w;            /* per neuron: forgotten consolidated weight (see above) */
     float     *in_floor;            /* per neuron: input weight floor (w_in_floor, or

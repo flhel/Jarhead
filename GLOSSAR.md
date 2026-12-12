@@ -19,6 +19,8 @@ Verweise auf Experimente nennen den Abschnitt in `RESULTS.md`:
 | **[R4]** | „Capacity, synapse-level protection, auto target_rate, IDF“ |
 | **[R5]** | „Main configuration `main512`; IDF with relative consolidation“ |
 | **[R6]** | „Novel-pattern fade test, phase-2 length and input floor under IDF“ |
+| **[R7]** | „What keeps A alive under IDF“ |
+| **[R8]** | „v1 result, IDF fade criteria, input-only protection“ |
 
 Ältere Messungen (Schritte 1–5b, vor `RESULTS.md`) stehen als Kommentar direkt im Code;
 dann ist die Datei angegeben.
@@ -402,7 +404,7 @@ sie beschnitten. So probiert das Netz ständig neue Verbindungen aus.
 Eine Synapse, die lange nicht benutzt wurde (kein gemeinsames Feuern von pre und post), wird
 langsam dünner. Erst nach einer Wartezeit, dann um einen kleinen Anteil pro Pflege-Durchgang.
 „Benutzt“ heißt: post feuert und pre hat in den letzten ~5 Ticks gefeuert.
-- **Einstellung:** `--decay` (1), `--decay_delay` (3000 Ticks), `--decay_rate` (0.002 pro Durchgang).
+- **Einstellung:** `--decay` (1), `--decay_delay` (3000 Ticks), `--decay_rate` (0.002 pro Durchgang), `--decay_rate_in` (0 = wie `decay_rate`; eigene Rate nur für Eingangs-Synapsen, für Tests [R7]).
 - **Im Code:** `src/dormant_pool.c` – `memory_maintenance()`; „benutzt“ (`last_active`) in `src/learning.c`.
 
 ---
@@ -416,6 +418,14 @@ volle Rekordgewicht – wie ein Arbeitsplatz, der für jemanden in Elternzeit fr
 - **Einstellung:** `--protect_src` (2), `--protect_grace` (1000 Ticks), `--protect_ramp` (2000 Ticks).
 - **Im Code:** `src/dormant_pool.c` – `memory_maintenance()` (berechnet `forgot_w`).
 - **Beleg:** Schützt A’s Schwellen ab ~2000 Ticks nach A’s Verschwinden statt nach ~5000 [R2]. Hält B aber nicht von A’s Neuronen fern, seit B wirklich gelernt wird [R3].
+
+### protect_in_only (nur Eingangs-Leitungen zählen)
+Normalerweise zählen zum Schutzgewicht eines Neurons auch seine *rekurrenten* Leitungen
+(von anderen inneren Neuronen) und deren Spuren auf dem Dachboden. Mit diesem Schalter
+zählen nur Eingangs-Leitungen – also nur das, was das Neuron über ein Muster gelernt hat.
+- **Einstellung:** `--protect_in_only` (0 = alle Leitungen zählen).
+- **Im Code:** `src/dormant_pool.c` – `memory_maintenance()` (`dorm_w_in`), `src/main.c` – `protection_weight()`.
+- **Warum / Beleg:** Ohne rekurrente Leitungen stieg die Zahl ungeschützter Neuronen von ~80 auf ~189 [R7] – rekurrente Leitungen machen viele Neuronen „geschützt“, ohne dass sie ein Muster vergessen. Messung: [R8].
 
 ### Reservierte Neuronen
 Älterer Name für Neuronen, die durch den Schutz für ihr altes Muster „reserviert“ werden.
@@ -507,6 +517,14 @@ Kosinus-Ähnlichkeit der Antwort mit A’s letzter Antwort vor Phase 2: 1 = gena
 - **Im Code:** `src/experiment.c` – `evaluate()` (`cos_ref`), `experiment_print_aba()` (`auc_ref`).
 - **Beleg:** Pool ~0.9, Löschen ~0.6 [R3], [R5].
 
+### Gewichts- und Kosinus-Vergessenstest (`aud_w1/aud_w0`, `cosp_a`, `cos_f`)
+Zwei weitere Arten zu prüfen, ob A vergessen ist, ohne die Margin: **Gewicht** – A’s
+Eingangsgewicht auf A’s Neuronen ist beim Test unter 40 % seines Werts am Anfang von Phase 2
+gefallen; **Kosinus** – A’s Test-Antwort ähnelt A’s alter Antwort (`cosp_a`, das ist
+cos_ref beim Test) nicht mehr als F’s Endantwort seiner eigenen Anfangsantwort (`cos_f`).
+- **Im Code:** `src/main.c` (Gewichts-Buchhaltung), `src/experiment.c` – `experiment_print_aba()`, `evaluate_novel()`.
+- **Warum / Beleg:** Mit IDF ist der Margin-Test als Vergessens-Maß ungeeignet [R7]; Messung: [R8].
+
 ### Kosinus-Ähnlichkeit (cosine)
 Wie ähnlich zwei Antworten in ihrer *Form* sind (welche Neuronen wie oft feuern), unabhängig
 von der Gesamtstärke: 1 = gleiche Form, 0 = keine gemeinsamen Neuronen. Grundlage von Margin
@@ -578,6 +596,12 @@ neue Muster übrig. Ausdrücklich angegebene Parameter überschreiben das Preset
 - **Im Code:** `src/config.c` – `PRESET_MAIN512`, `apply_preset()`.
 - **Beleg:** [R4] „Capacity“, [R5].
 
+### Ablations-Tabelle
+Man schaltet in der Hauptkonfiguration jeweils *einen* Mechanismus ab und schaut, was sich
+ändert – wie bei einem Auto, bei dem man nacheinander einzelne Teile ausbaut, um zu sehen,
+wofür jedes gut ist. Zeilen: Budget, Homöostase, Pool, Schattenantrieb, Schutz aus; IDF an.
+- **Im Code:** `scripts/ablation.sh` (Basis: `main512`, Phase 2 doppelt lang, Pool, kein IDF; Überlappung 0 und 0.5).
+
 ### Sweep (Messreihe)
 Dasselbe Experiment für viele Einstellungen und je 8 Seeds, zusammengefasst als Tabelle mit
 Mittelwert ± Standardabweichung.
@@ -602,6 +626,21 @@ Ein Zeitfenster, in dem A nicht gezeigt wird. Im A/B/A-Protokoll ist das genau P
 wurden.
 - **Einstellung:** `--withhold_from`, `--withhold_to` (0 = kein Fenster; bei `--protocol=1` automatisch).
 - **Im Code:** `src/main.c` (Setzen aus den Phasen), `src/experiment.c` – `experiment_init()`.
+
+### Gewichts-Buchhaltung (weight audit, `aud_*`)
+Eine Diagnose wie ein Kontoauszug: Für A’s Eingangs-Leitungen auf A’s Original-Neuronen wird
+in Phase 2 mitgeschrieben, *wodurch* sich ihr Gewicht ändert – Lernen nach oben (LTP), Lernen
+nach unten (LTD, also Überschreiben durch andere Muster), Verfall, Skalierung, Anhebung durch
+die Untergrenze, Reaktivierung, und was beim Verlassen (Dachboden/Beschneiden) noch übrig war.
+- **Im Code:** `src/network.h` – `WeightAudit`, `audit_tracks()`; Einträge in `src/learning.c` (`post_triggered`), `src/dormant_pool.c` (`memory_maintenance`, `reactivate_entry`), `src/homeostasis.c`; Auswertung in `src/main.c`. RESULT-Felder `aud_w0` (Gewicht am Anfang), `aud_w1` (beim Test), `aud_ltp`, `aud_ltd`, `aud_decay`, `aud_scale`, `aud_floor`, `aud_removed`, `aud_react`.
+- **Warum / Beleg:** Prüft die Vermutung, dass A mit IDF nur langsam über den Verfall verblasst [R7].
+
+### Feuern von A’s Neuronen für B (`a_spikes_b`, `a_frac_b`)
+Wie stark A’s Original-Neuronen in Phase 2 auf B antworten: Spikes pro B-Präsentation und
+Anteil der A-Neuronen, die dabei überhaupt feuern. Feuern sie für B, werden ihre stillen
+A-Eingänge durch die Lernregel geschwächt – das ist „Überschreiben“.
+- **Im Code:** `src/main.c` (Hauptschleife, Phase 2).
+- **Beleg:** [R7].
 
 ### Wo landet B (from_A, from_free, from_prot)
 Anteil von B’s Spikes (letzte Präsentation in Phase 2), der von A’s Original-Team, von freien

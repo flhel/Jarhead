@@ -409,3 +409,43 @@ are shown as often as before.
 the threshold protection (A's neurons keep their thresholds while others drift), recurrent
 synapses inside A's assembly, or simply slower forgetting (the A–F gap still shrinks with
 phase length; 4–5× may suffice).
+
+---
+
+## 2026-12-12 — What keeps A alive under IDF
+
+**Setup.** `--preset=main512`, overlap 0.5, pool, phase 2 at 2× (160 presentations), IDF
+(idf_ref 0.2, idf_mode 1, cons_rel 0.5), 4 seeds; one change per row (`results/alive/`).
+New diagnostics: a weight audit of A's input synapses onto A's original neurons over phase 2,
+split by cause (`aud_*`, network.h `WeightAudit`), and how strongly A's original neurons fire
+for B (`a_spikes_b`, `a_frac_b`). New flag `decay_rate_in` (decay rate of input synapses only).
+
+| run | A probe | F | A − F | fadN | A-neuron spikes per B pres. / share firing | A-input weight start → probe | LTD / decay | floor | savings vs C,D | cos_ref | area(all) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| plain (no IDF) | 0.02 | 0.23 | −0.21 | 4/4 | 1006 / 91% | 255 → 152 | 148 / 45 | +68 | 4.4 | 0.80 | 0.32 |
+| IDF | 0.55 | 0.36 | 0.19 | 0/4 | 923 / 89% | 157 → 49 | 160 / 37 | +83 | (112) | 0.80 | 0.72 |
+| (1) protect_src 0, protect_floor 0 | 0.56 | 0.35 | 0.21 | 0/4 | 906 / 89% | 158 → 51 | 161 / 37 | +84 | (163) | 0.81 | 0.72 |
+| (2) recurrent off (p_recurrent 0, a_plus_rec 0) | 0.60 | 0.34 | 0.26 | 0/4 | 952 / 83% | 183 → 59 | 162 / 61 | +93 | (148) | 0.83 | 0.72 |
+| (3) phase 2 at 5× | 0.27 | 0.26 | 0.01 | 2/4 | 1045 / 82% | 157 → 28 | 379 / 71 | +305 | 51 | 0.80 | 0.68 |
+| (4) decay_rate_in 0.004 (×2) | 0.50 | 0.34 | 0.16 | 0/4 | 890 / 88% | 157 → 44 | 152 / 61 | +96 | (91) | 0.79 | 0.73 |
+
+Savings in parentheses: A had not faded by the novel test, so they are not valid.
+In (2), exploration can still sprout a few recurrent synapses at 0.05; they cannot grow.
+
+**Hypothesis rejected:** "with IDF, B overwrites A's neurons less, so A only fades through slow
+decay". With IDF, A's original neurons fire for B as much as without (~90% of them, ~900–1000
+spikes per B presentation), and depression removes as much A-input weight (160 vs 148); decay
+is minor in both (37 vs 45). A's input weight even falls further with IDF (to 31% vs 60%).
+
+- Neither the threshold protection (1) nor recurrent synapses (2) keep A alive.
+- Faster input decay (4) helps only a little, because depression, not decay, does most of the
+  forgetting.
+- Only more time works: at 5× the A–F gap closes (0.01, fadN 2/4). Cost of the long phase 2:
+  ~11 noise reactivations per run (0 at 2×) and only ~31 of 512 neurons unprotected (~80 at 2×).
+
+**Likely explanation (not yet tested):** without IDF, A's response is dominated by the shared
+inputs, so once A's own weights are gone A looks like C and D and its margin drops even below
+F's. With IDF the shared inputs are weak, so the response to any pattern is driven by its
+unique inputs: even the never-learned F scores 0.36, and A's weakened but not yet erased
+unique-input weights keep it above that for a long time. The forgetting process is the same;
+the margin scale is different.

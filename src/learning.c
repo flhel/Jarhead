@@ -53,7 +53,12 @@ static void post_triggered(Network *net, const Config *cfg, uint32_t pre, uint32
     for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
         if (!n->spiked[out[j].post]) continue;
         float d = dw > 0.0f ? dw * idf_ltp * ltp_factor(cfg, prot_w, out[j].post) : dw;
+        float w_old = out[j].w;
         out[j].w = clip(out[j].w + d, 0.0f, cfg->w_max);
+        if (audit_tracks(net, pre, out[j].post)) { /* diagnostics (network.h) */
+            float change = out[j].w - w_old;
+            if (change > 0.0f) net->audit->ltp += change; else net->audit->ltd -= change;
+        }
         /* "Use" (for decay) = the same co-activity that triggers reactivation:
          * post fires now and pre fired within ~5 ticks (dormant_pool.h). */
         if (tr >= cfg->react_trace_min) out[j].last_active = tick;

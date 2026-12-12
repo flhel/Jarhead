@@ -217,7 +217,9 @@ bool config_validate(const Config *c, FILE *err) {
     ok &= check(c->ltd_gate >= 0.0f && c->w_in_floor >= 0.0f && c->w_in_floor < c->w_max, err,
                 "ltd_gate must be >= 0, w_in_floor in [0, w_max)");
     ok &= check(c->w_in_floor_rel >= 0.0f, err, "w_in_floor_rel must be >= 0");
+    ok &= check(c->decay_rate_in >= 0.0f && c->decay_rate_in < 1.0f, err, "decay_rate_in must be in [0, 1)");
     ok &= check(c->protect_ltp <= 1, err, "protect_ltp must be 0 or 1");
+    ok &= check(c->protect_in_only <= 1, err, "protect_in_only must be 0 or 1");
     ok &= check(c->idf_ref >= 0.0f && c->idf_alpha > 0.0f && c->idf_alpha <= 1.0f, err,
                 "idf_ref must be >= 0, idf_alpha in (0, 1]");
     ok &= check(c->idf_mode <= 1, err, "idf_mode must be 0 or 1");

@@ -95,7 +95,10 @@ void homeostasis_step(Homeostasis *h, Network *net, const Config *cfg, uint32_t 
         Synapse *out = network_out(net, pre);
         for (uint16_t j = 0; j < net->s.out_count[pre]; j++) {
             float w = out[j].w * h->in_sum[out[j].post];
-            out[j].w = w > cfg->w_max ? cfg->w_max : w;
+            w = w > cfg->w_max ? cfg->w_max : w;
+            if (audit_tracks(net, pre, out[j].post) && w < out[j].w)
+                net->audit->scale += out[j].w - w; /* diagnostics (network.h) */
+            out[j].w = w;
         }
     }
 }

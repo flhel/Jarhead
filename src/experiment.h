@@ -116,6 +116,7 @@ typedef struct {
     uint32_t novel_idx[2];
     uint32_t *novel_ref;     /* F's counts at its first probe */
     double   novel_margin[2]; /* F's margin at the second probe: [0] vs C, D; [1] vs all; < -1.5 undefined */
+    double   novel_cos;       /* cos(F at the second probe, F at the first); < 0 undefined */
     /* A/B/A criterion (evaluated after the run, experiment_print_aba):
      * during every A (and B) presentation the margin of the counts accumulated so far
      * is recorded at checkpoints every crit_check ticks, in two versions:
@@ -157,6 +158,22 @@ const PresentationResult *experiment_observe(Experiment *ex, const Config *cfg,
  * assemblies, recurrent weights between assemblies, tuning). */
 void experiment_print_summary(const Experiment *ex, Network *net, const Config *cfg);
 
+/* Per-run diagnostics collected by main.c for the A/B/A RESULT line. */
+typedef struct {
+    /* Where B lands (b_landing): share of B's spikes from A's original
+     * assembly / free neurons / forgetting neurons; -1 if B evoked none. */
+    double b_from_a, b_from_free, b_from_prot;
+    double n_free;          /* free neurons at the end of phase 1 */
+    /* A's original neurons during phase 2, per B presentation: */
+    double a_spikes_b;      /* their spikes */
+    double a_frac_b;        /* fraction of them that fired at least once */
+    /* Weight audit of A's input synapses onto A's original neurons over
+     * phase 2 (network.h WeightAudit): total weight at the start / at the
+     * probe, and the changes by cause. */
+    double aud_w0, aud_w1, aud_ltp, aud_ltd, aud_decay, aud_scale, aud_floor, aud_removed,
+           aud_react;
+} AbaDiag;
+
 /* A/B/A result (protocol 1): criterion, probe, code preservation; also one
  * machine-readable "RESULT," line for aggregating seeds. */
 /* True if the novel pattern F is used: protocol 1, novel_probe on, and F's
@@ -165,6 +182,6 @@ void experiment_print_summary(const Experiment *ex, Network *net, const Config *
 bool experiment_novel_fits(const Config *cfg);
 
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
-                          uint32_t unprot_probe, uint32_t prot_probe, const double b_share[4]);
+                          uint32_t unprot_probe, uint32_t prot_probe, const AbaDiag *diag);
 
 #endif

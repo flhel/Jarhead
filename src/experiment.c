@@ -106,6 +106,7 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
      * probe (main.c lengthened phase 2 by these two). */
     ex->novel_idx[0] = ex->novel_idx[1] = UINT32_MAX;
     ex->novel_margin[0] = ex->novel_margin[1] = -2.0;
+    ex->novel_cos = -1.0;
     if (experiment_novel_fits(cfg) && cfg->probe && cfg->withhold_to >= cfg->withhold_from + 3) {
         ex->novel_idx[0] = cfg->withhold_from;
         ex->novel_idx[1] = cfg->withhold_to - 2;
@@ -311,7 +312,7 @@ static PresentationResult *evaluate_novel(Experiment *ex, uint32_t tick) {
             if (c > best_a) best_a = c;
             if (q >= 2 && c > best_d) best_d = c; /* distractors C, D */
         }
-        r.cos_same = same;
+        r.cos_same = ex->novel_cos = same;
         if (best_d >= 0) r.margin_dist = ex->novel_margin[0] = same - best_d;
         if (best_a >= 0) r.margin = ex->novel_margin[1] = same - best_a;
     }
@@ -716,7 +717,7 @@ static CritResult criterion(const Experiment *ex, int v, const uint32_t *p1, uin
 }
 
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
-                          uint32_t unprot_probe, uint32_t prot_probe, const double b_share[4]) {
+                          uint32_t unprot_probe, uint32_t prot_probe, const AbaDiag *diag) {
     /* Collect A's presentations per phase. */
     uint32_t *p1 = calloc(ex->n_results, sizeof *p1), *p3 = calloc(ex->n_results, sizeof *p3);
     if (!p1 || !p3) { free(p1); free(p3); return; }
@@ -808,10 +809,17 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
                suffix[v], cr[v].t3, suffix[v], cr[v].probe, suffix[v], cr[v].target, suffix[v], cr[v].auc);
     }
     printf(",novel_d=%.3f,novel_a=%.3f", ex->novel_margin[0], ex->novel_margin[1]);
+    /* cos-based fade test: A's probe vs its original response (cos_ref) against
+     * F's end vs its start (novel_cos); -1 = undefined */
+    printf(",cosp_a=%.3f,cos_f=%.3f", probe ? probe->cos_ref : -1.0, ex->novel_cos);
     printf(",n2_d=%d,t2_d=%d,lrn1_d=%.3f,lrn2_d=%.3f,own2_d=%.3f,own2_a=%.3f", n2_crit, t2_crit, lrn1,
            lrn2, own2_d, own2_a);
-    printf(",n_free=%.0f,b_from_a=%.3f,b_from_free=%.3f,b_from_prot=%.3f", b_share[3], b_share[0], b_share[1],
-           b_share[2]);
+    printf(",n_free=%.0f,b_from_a=%.3f,b_from_free=%.3f,b_from_prot=%.3f", diag->n_free, diag->b_from_a,
+           diag->b_from_free, diag->b_from_prot);
+    printf(",a_spikes_b=%.1f,a_frac_b=%.3f,aud_w0=%.2f,aud_w1=%.2f,aud_ltp=%.2f,aud_ltd=%.2f,aud_decay=%.2f"
+           ",aud_scale=%.2f,aud_floor=%.2f,aud_removed=%.2f,aud_react=%.2f", diag->a_spikes_b, diag->a_frac_b,
+           diag->aud_w0, diag->aud_w1, diag->aud_ltp, diag->aud_ltd, diag->aud_decay, diag->aud_scale,
+           diag->aud_floor, diag->aud_removed, diag->aud_react);
     printf(",cos_ref1=%.3f,auc_ref=%.3f,react_withhold=%" PRIu64 ",unprot_probe=%" PRIu32
            ",prot_probe=%" PRIu32 ",protect_w=%.2f,shadow_ref=%" PRIu32 ",protect_src=%" PRIu32 "\n", cos_ref1, auc_ref,
            react_withhold, unprot_probe, prot_probe, (double)cfg->protect_w, cfg->shadow_ref, cfg->protect_src);

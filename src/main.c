@@ -124,7 +124,8 @@ static void print_explore_counts(const DormantPool *pool, const char *label) {
  * homeostasis: dormant weight (protect_src 0) or forgotten consolidated
  * weight (protect_src 1 or 2, see dormant_pool.h). */
 static const float *protection_weight(const DormantPool *pool, const Config *cfg) {
-    return cfg->protect_src >= 1 ? pool->forgot_w : pool->dorm_w;
+    if (cfg->protect_src >= 1) return pool->forgot_w;
+    return cfg->protect_in_only ? pool->dorm_w_in : pool->dorm_w;
 }
 
 /* Capacity of the reserved-neuron protection: hidden neurons with no
@@ -157,9 +158,9 @@ static uint32_t mark_free_neurons(const Experiment *ex, uint8_t *free_mask) {
 /* Splits B's latest response (its last phase-2 presentation) into the share
  * of its spikes coming from A's original assembly, from the free neurons of
  * mark_free_neurons, and from neurons that are forgetting (protection weight
- * >= 10% of protect_w). share[] stays -1 if B evoked no spikes. */
+ * >= 10% of protect_w). The shares stay -1 if B evoked no spikes. */
 static void b_landing(const Experiment *ex, const Network *net, const Config *cfg,
-                      const float *prot_w, const uint8_t *free_mask, double share[3]) {
+                      const float *prot_w, const uint8_t *free_mask, AbaDiag *d) {
     uint32_t nh = ex->n_hidden;
     const uint32_t *b = &ex->last_count[nh]; /* row 1 = B */
     double total = 0, from_a = 0, from_free = 0, from_prot = 0;
@@ -172,12 +173,24 @@ static void b_landing(const Experiment *ex, const Network *net, const Config *cf
             from_prot += b[h];
     }
     if (total > 0) {
-        share[0] = from_a / total;
-        share[1] = from_free / total;
-        share[2] = from_prot / total;
+        d->b_from_a = from_a / total;
+        d->b_from_free = from_free / total;
+        d->b_from_prot = from_prot / total;
     }
     printf("    B's last response: %.0f spikes; from A's assembly %.0f%%, from free neurons %.0f%%,"
-           " from forgetting neurons %.0f%%\n", total, 100 * share[0], 100 * share[1], 100 * share[2]);
+           " from forgetting neurons %.0f%%\n", total, 100 * d->b_from_a, 100 * d->b_from_free,
+           100 * d->b_from_prot);
+}
+
+/* Total current weight of the synapses tracked by the weight audit. */
+static double tracked_weight(const Network *net) {
+    double sum = 0;
+    for (uint32_t pre = 0; pre < net->n.n_input; pre++) {
+        const Synapse *out = &net->s.syn[(size_t)pre * net->s.max_out];
+        for (uint16_t j = 0; j < net->s.out_count[pre]; j++)
+            if (audit_tracks(net, pre, out[j].post)) sum += out[j].w;
+    }
+    return sum;
 }
 
 /* Mean of a per-neuron value over the hidden neurons marked in set[]
@@ -359,9 +372,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "out of memory\n");
         return 1;
     }
-    /* b_share: [0..2] = share of B's spikes from A, from free, from forgetting
-     * neurons (b_landing); [3] = number of free neurons (mark_free_neurons). */
-    double b_share[4] = {-1.0, -1.0, -1.0, 0.0};
+    /* Diagnostics for the RESULT line (experiment.h AbaDiag). */
+    AbaDiag diag = {.b_from_a = -1.0, .b_from_free = -1.0, .b_from_prot = -1.0};
+    uint32_t n_b_phase2 = 0; /* B presentations in phase 2 (for the per-presentation means) */
+    /* Weight audit (network.h): A's input synapses onto A's original
+     * neurons, switched on for phase 2 (A/B/A only). */
+    uint8_t *audit_post = calloc(net.n.n_total, 1);
+    if (!audit_post) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    WeightAudit audit = {.pre_mask = ex.patterns, .post_mask = audit_post}; /* row 0 = A */
+    if (cfg.protocol == 1) net.audit = &audit;
     const uint32_t period = cfg.present_ticks + cfg.gap_ticks;
 
     for (uint32_t tick = 0; tick < cfg.n_ticks; tick++) {
@@ -408,7 +430,10 @@ int main(int argc, char **argv) {
                     print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_start = pool.react_watch;
                     thr_orig_at_start = mean_threshold_of(&net, ex.orig_a, cfg.n_hidden);
-                    b_share[3] = mark_free_neurons(&ex, free_at_start);
+                    diag.n_free = mark_free_neurons(&ex, free_at_start);
+                    for (uint32_t h = 0; h < cfg.n_hidden; h++) audit_post[cfg.n_input + h] = ex.orig_a[h];
+                    audit.on = true;
+                    diag.aud_w0 = tracked_weight(&net);
                 }
                 if (r->probe) {
                     printf("  --- end of withhold, frozen probe of A\n");
@@ -418,13 +443,45 @@ int main(int argc, char **argv) {
                     print_input_weights(&net, &cfg, ex.patterns + cfg.n_input, "B");
                     react_a_at_probe = pool.react_watch;
                     count_protection(&pool, &net, &cfg, &unprot_at_probe, &prot_at_probe);
-                    b_landing(&ex, &net, &cfg, protection_weight(&pool, &cfg), free_at_start, b_share);
+                    b_landing(&ex, &net, &cfg, protection_weight(&pool, &cfg), free_at_start, &diag);
+                    diag.aud_w1 = tracked_weight(&net);
+                    audit.on = false;
+                    diag.aud_ltp = audit.ltp;
+                    diag.aud_ltd = audit.ltd;
+                    diag.aud_decay = audit.decay;
+                    diag.aud_scale = audit.scale;
+                    diag.aud_floor = audit.floor;
+                    diag.aud_removed = audit.removed;
+                    diag.aud_react = audit.react;
+                    if (n_b_phase2) {
+                        diag.a_spikes_b /= n_b_phase2;
+                        diag.a_frac_b /= n_b_phase2;
+                    }
+                    printf("    A's original neurons in phase 2, per B presentation: %.1f spikes,"
+                           " %.0f%% of them fired\n", diag.a_spikes_b, 100 * diag.a_frac_b);
+                    printf("    A-input weight onto them: %.2f -> %.2f; LTP +%.2f, LTD -%.2f,"
+                           " decay -%.2f, scaling -%.2f, floor +%.2f, left when removed %.2f,"
+                           " reactivated +%.2f\n", diag.aud_w0, diag.aud_w1, audit.ltp, audit.ltd,
+                           audit.decay, audit.scale, audit.floor, audit.removed, audit.react);
                     printf("    capacity: %" PRIu32 " hidden neurons unprotected (no %s weight), %" PRIu32
                            " strongly protected (that weight >= protect_w)\n", unprot_at_probe,
                            cfg.protect_src >= 1 ? "forgotten" : "dormant", prot_at_probe);
                     print_probe(&ex, &pool, &net, &cfg, r, thr_orig_at_start,
                                 react_a_at_probe - react_a_at_start);
                     printf("  --- return phase (A presentations)\n");
+                }
+                /* A's original neurons firing for B in phase 2 */
+                if (r->pattern == 1 && r->index >= cfg.withhold_from && r->index < cfg.withhold_to) {
+                    uint32_t n_a = 0, fired = 0, spikes = 0;
+                    for (uint32_t h = 0; h < cfg.n_hidden; h++) {
+                        if (!ex.orig_a[h]) continue;
+                        n_a++;
+                        spikes += ex.last_eval_count[h];
+                        fired += ex.last_eval_count[h] > 0;
+                    }
+                    diag.a_spikes_b += spikes;
+                    if (n_a) diag.a_frac_b += (double)fired / n_a;
+                    n_b_phase2++;
                 }
                 if (r->pattern == 0 && r->index >= cfg.withhold_to) {
                     print_return_line(&ex, &pool, &net, r, pool.react_watch - react_a_at_probe);
@@ -481,12 +538,13 @@ int main(int argc, char **argv) {
     experiment_print_summary(&ex, &net, &cfg);
     if (cfg.protocol == 1) {
         experiment_print_aba(&ex, &cfg, react_a_at_probe - react_a_at_start, unprot_at_probe,
-                             prot_at_probe, b_share);
+                             prot_at_probe, &diag);
     }
     printf("  output: %s/%s_ticks.csv, _presentations.csv%s\n", cfg.out_dir, cfg.run_name,
            cfg.log_raster ? ", _raster.csv" : "");
 
     free(free_at_start);
+    free(audit_post);
     experiment_free(&ex);
     pool_free(&pool);
     idf_free(&idf);
