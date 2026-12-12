@@ -70,6 +70,9 @@ typedef struct {
     int      probe;        /* 1 = frozen test presentation of A (see config: probe) */
     double   margin;       /* cos_same - cos_other_max (all other patterns), < -1 if undefined */
     double   margin_dist;  /* cos_same - max cosine with the distractors C, D only */
+    /* Filled by main.c (not by experiment_observe), < 0 if undefined: */
+    double   thr_a;        /* mean threshold of A's original assembly */
+    double   prot_a;       /* mean protection weight of A's original assembly (main.c) */
 } PresentationResult;
 
 /* One closed assembly window (5 cycles). */

@@ -18,8 +18,10 @@
  *    overactive neuron's threshold rises.
  *    rate_avg is the slow moving average from network.c (~1/rate_alpha ticks).
  *    Reserved neurons (protect_w > 0): threshold LOWERING is divided by
- *        1 + dormant_weight / protect_w
- *    where dormant_weight = total weight of the dormant traces onto the neuron.
+ *        1 + protection_weight / protect_w
+ *    where protection_weight = total weight of the dormant traces onto the
+ *    neuron (protect_src 0), or its forgotten consolidated weight, which
+ *    already grows while the synapses decay (protect_src 1, dormant_pool.h).
  *    A neuron that holds a forgotten pattern therefore keeps its threshold up
  *    and is harder for a new pattern to recruit; the protection fades as its
  *    traces are reactivated or evicted. (Measured without it: B was coded on
@@ -55,8 +57,8 @@ bool homeostasis_init(Homeostasis *h, const Network *net, const Config *cfg);
 void homeostasis_free(Homeostasis *h);
 
 /* Call every tick after learning; does work only every homeo_ratio ticks.
- * dormant_w: per-neuron total dormant weight (dormant_pool.h) for the
- * reserved-neuron protection, or NULL. */
+ * dormant_w: per-neuron protection weight for the reserved-neuron
+ * protection (dorm_w or forgot_w from dormant_pool.h, see protect_src), or NULL. */
 void homeostasis_step(Homeostasis *h, Network *net, const Config *cfg, uint32_t tick,
                       const float *dormant_w);
 

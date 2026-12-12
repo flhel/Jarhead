@@ -36,7 +36,7 @@ bool csv_open(CsvLog *log, const Config *cfg) {
     log->presentations = open_with_header(cfg, "presentations",
         "presentation,pattern,tick_end,hidden_spikes,distinct_neurons,"
         "consistency,separation,recognized,cos_same,cos_diff,recognized_cos,cos_ref,margin,"
-        "margin_dist,probe");
+        "margin_dist,probe,thr_a,prot_a");
     if ((cfg->log_ticks && !log->ticks) || !log->presentations) {
         csv_close(log);
         return false;
@@ -91,7 +91,10 @@ void csv_write_presentation(CsvLog *log, const PresentationResult *r) {
     if (r->margin > -1.5) fprintf(log->presentations, "%.4f", r->margin);
     fputc(',', log->presentations);
     if (r->margin_dist > -1.5) fprintf(log->presentations, "%.4f", r->margin_dist);
-    fprintf(log->presentations, ",%d", r->probe);
+    fprintf(log->presentations, ",%d,", r->probe);
+    if (r->thr_a >= 0) fprintf(log->presentations, "%.4f", r->thr_a);
+    fputc(',', log->presentations);
+    if (r->prot_a >= 0) fprintf(log->presentations, "%.4f", r->prot_a);
     fputc('\n', log->presentations);
 }
 

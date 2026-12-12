@@ -166,6 +166,7 @@ bool config_validate(const Config *c, FILE *err) {
     ok &= check(c->withhold_from <= c->withhold_to, err, "withhold_from must be <= withhold_to");
     ok &= check(c->react_trigger <= 1, err, "react_trigger must be 0 or 1");
     ok &= check(c->shadow_ref <= 1 && c->protect_w >= 0.0f, err, "shadow_ref must be 0/1, protect_w >= 0");
+    ok &= check(c->protect_src <= 1, err, "protect_src must be 0 or 1");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");
     ok &= check(c->protocol <= 1, err, "protocol must be 0 or 1");
     ok &= check(c->protocol == 0 || (c->n_patterns == 4 && c->p1_presentations > 0 &&

@@ -69,6 +69,21 @@
  * A reactivated synapse gets weight max(react_scale * w_peak, dormant_thresh)
  * and keeps its w_peak.
  *
+ * Reserved-neuron protection weight (homeostasis.h, protect_w):
+ *   protect_src 0: dorm_w[i], the total dormant weight onto neuron i. It only
+ *      grows once traces actually go dormant, which in the A/B/A protocol is
+ *      ~13k ticks after B starts recruiting A's quiet neurons: too late.
+ *   protect_src 1: forgot_w[i], the "forgotten consolidated weight":
+ *          sum over ACTIVE synapses onto i with w_peak >= pool_min_peak that
+ *              are unused (tick - last_active > decay_delay) of max(0, w_peak - w)
+ *          + dorm_w[i]
+ *      A synapse counts more and more while it decays and with its full
+ *      w_peak once dormant, so the signal starts with the decay (after
+ *      decay_delay) and has no jump at dormancy. The "unused" gate keeps
+ *      ordinary LTD fluctuations on active neurons out. With forget_mode 1
+ *      (delete) only the decaying part exists and drops to 0 when the
+ *      synapse is deleted. Recomputed in every maintenance pass.
+ *
  * Pool storage: a fixed array of entries. Free slots form a list; the stored
  * entries form an age list (oldest first), one list per post neuron and one
  * list per pre neuron (for the shadow drive). Lists link entries by array
@@ -95,6 +110,7 @@ typedef struct {
     float     *shadow;              /* per neuron: shadow potential (trigger 1) */
     float     *dorm_w;              /* per neuron: total dormant weight of traces onto it */
     float     *dorm_wthr;           /* per neuron: sum of w * thr over those traces */
+    float     *forgot_w;            /* per neuron: forgotten consolidated weight (see above) */
     float     *shadow_peak;         /* per neuron: max shadow/threshold since last
                                        pool_reset_shadow_peak() (diagnostics) */
     uint32_t   n_input;             /* to tell input from recurrent entries */

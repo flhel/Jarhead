@@ -126,12 +126,27 @@ Während A fehlt, sind A’s Neuronen arbeitslos. Die Homöostase senkt ihre Sch
 „besetzt“ diese Neuronen. Holt der Pool später A zurück, sitzen A und B auf denselben
 Neuronen und lassen sich kaum noch auseinanderhalten.
 
-- Je schneller die Homöostase arbeitet, desto schlimmer ist der Zusammenstoß.
-- Ein Schutz für Neuronen mit Dachboden-Leitungen („reservierte Neuronen“) hilft etwas, kommt
-  aber zu spät: Er greift erst, wenn die Leitungen schon auf dem Dachboden liegen, und B
-  besetzt die Neuronen schon vorher.
-- **Nächste Idee:** Den Schutz schon einschalten, sobald eine gefestigte Leitung anfängt
-  dünner zu werden – nicht erst, wenn sie auf dem Dachboden landet.
+- Je schneller die Homöostase arbeitet, desto schlimmer ist der Zusammenstoß. Ein langsamer
+  Thermostat hilft also – darum ist er jetzt langsamer eingestellt (`homeo_ratio` 200 statt 100).
+- Der erste Schutz für Neuronen mit Dachboden-Leitungen („reservierte Neuronen“) kam zu spät:
+  Er griff erst, wenn die Leitungen schon auf dem Dachboden lagen. B hatte die Neuronen da
+  schon besetzt.
+- **Neuer Schutz (jetzt Standard):** Das Netz zählt pro Neuron, wie viel *gefestigtes*
+  Gewicht es gerade vergisst – also wie weit seine früher starken, jetzt unbenutzten
+  Leitungen unter ihrem Rekord liegen, plus alles auf dem Dachboden. Je mehr ein Neuron
+  vergisst, desto langsamer senkt es seine Schwelle. Bild: Ein Mitarbeiter in Elternzeit
+  behält seinen Schreibtisch, auch wenn er gerade nicht da ist.
+- **Ergebnis:** Mit dem Dachboden wird der Zusammenstoß bei jeder Thermostat-Geschwindigkeit
+  kleiner, und zufälliges Rauschen holt A gar nicht mehr fälschlich zurück. Gelöst ist das
+  Problem aber noch nicht: In den ersten ~3000 Zeitschritten nach A’s Verschwinden greift
+  der Schutz noch nicht (die Leitungen werden ja erst danach dünner), und genau da sinken
+  A’s Schwellen schon.
+- Beim **Löschen** gilt derselbe Schutz (damit sich die Varianten nur im Dachboden
+  unterscheiden). Dort hilft er wenig: Ist die Leitung gelöscht, ist auch der Schutz weg.
+- **Nächste Idee:** Den Schutz schon einschalten, sobald eine gefestigte Leitung *nicht mehr
+  benutzt* wird – nicht erst, wenn sie dünner wird.
+
+Die genauen Zahlen stehen in `RESULTS.md`.
 
 Das ist im Kern das klassische Dilemma des Lernens: **Stabilität** (Altes behalten) gegen
 **Plastizität** (Neues lernen).
@@ -204,9 +219,10 @@ Muster).
 |---|---|---|
 | `k_winners` | Wie viele Neuronen pro Schritt feuern dürfen | 16 |
 | `forget_mode` | 0 = nichts entfernen, 1 = löschen, 2 = Dachboden | 2 |
-| `homeo_ratio` | Wie langsam der Thermostat ist (größer = langsamer) | 100 |
+| `homeo_ratio` | Wie langsam der Thermostat ist (größer = langsamer) | 200 |
 | `shadow_frac` | Wie stark der Schattenstrom sein muss, um zurückzuholen | 3 |
-| `protect_w` | Stärke des Schutzes für Neuronen mit Dachboden-Leitungen | 0.5 |
+| `protect_w` | Stärke des Schutzes für Neuronen, die gerade etwas vergessen | 0.5 |
+| `protect_src` | Was als „Vergessen“ zählt: 0 = nur Dachboden, 1 = auch dünner werdende Leitungen | 1 |
 | `explore` | Neue Leitungen sprießen lassen (1) oder nicht (0) | 1 |
 | `pattern_overlap` | Wie sehr sich die Muster überschneiden (0 = gar nicht) | 0 |
 | `seed` | Startwert für den Zufall | 1 |

@@ -14,10 +14,11 @@ bool pool_init(DormantPool *pool, const Config *cfg, uint32_t n_total, uint32_t 
     pool->shadow = calloc(n_total, sizeof *pool->shadow);
     pool->dorm_w = calloc(n_total, sizeof *pool->dorm_w);
     pool->dorm_wthr = calloc(n_total, sizeof *pool->dorm_wthr);
+    pool->forgot_w = calloc(n_total, sizeof *pool->forgot_w);
     pool->shadow_peak = calloc(n_total, sizeof *pool->shadow_peak);
     pool->react_watch_post = calloc(n_total, sizeof *pool->react_watch_post);
     if (!pool->e || !pool->post_head || !pool->pre_head || !pool->shadow || !pool->dorm_w ||
-        !pool->dorm_wthr ||
+        !pool->dorm_wthr || !pool->forgot_w ||
         !pool->shadow_peak || !pool->react_watch_post) {
         pool_free(pool);
         return false;
@@ -39,6 +40,7 @@ void pool_free(DormantPool *pool) {
     free(pool->shadow);
     free(pool->dorm_w);
     free(pool->dorm_wthr);
+    free(pool->forgot_w);
     free(pool->shadow_peak);
     free(pool->react_watch_post);
     *pool = (DormantPool){0};
@@ -132,6 +134,8 @@ uint32_t pool_count_from_pattern(const DormantPool *pool, const uint8_t *pattern
 void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint32_t tick) {
     if ((tick + 1) % cfg->decay_interval != 0) return;
     const float keep = 1.0f - cfg->decay_rate;
+    float *forgot = pool->forgot_w;
+    for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] = 0.0f;
     for (uint32_t pre = 0; pre < net->n.n_total; pre++) {
         Synapse *out = network_out(net, pre);
         uint16_t j = 0;
@@ -172,9 +176,17 @@ void memory_maintenance(DormantPool *pool, Network *net, const Config *cfg, uint
                 network_remove_synapse(net, pre, j);
                 continue;
             }
+            /* Forgotten consolidated weight of a synapse that stays active:
+             * consolidated, unused (the decay criterion) and below its peak. */
+            if (s->w_peak >= cfg->pool_min_peak && s->w < s->w_peak &&
+                tick - s->last_active > cfg->decay_delay) {
+                forgot[s->post] += s->w_peak - s->w;
+            }
             j++;
         }
     }
+    /* Dormant traces count with their full consolidated weight. */
+    for (uint32_t i = 0; i < net->n.n_total; i++) forgot[i] += pool->dorm_w[i];
 }
 
 /* ---- reactivation ------------------------------------------------------------ */

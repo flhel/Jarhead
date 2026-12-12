@@ -94,16 +94,38 @@ static void print_explore_counts(const DormantPool *pool, const char *label) {
            pool->pruned_unused[0], pool->pruned_unused[1], pool->sprout_failed);
 }
 
-/* Capacity of the reserved-neuron protection: hidden neurons with no dormant
- * weight at all (fully recruitable) and with dormant weight >= protect_w
- * (threshold lowering slowed at least 2x). */
+/* The per-neuron weight that drives the reserved-neuron protection in
+ * homeostasis: dormant weight (protect_src 0) or forgotten consolidated
+ * weight (protect_src 1, see dormant_pool.h). */
+static const float *protection_weight(const DormantPool *pool, const Config *cfg) {
+    return cfg->protect_src == 1 ? pool->forgot_w : pool->dorm_w;
+}
+
+/* Capacity of the reserved-neuron protection: hidden neurons with no
+ * protection weight at all (fully recruitable) and with protection weight
+ * >= protect_w (threshold lowering slowed at least 2x). */
 static void count_protection(const DormantPool *pool, const Network *net, const Config *cfg,
                              uint32_t *unprotected, uint32_t *protected_n) {
+    const float *pw = protection_weight(pool, cfg);
     *unprotected = *protected_n = 0;
     for (uint32_t i = net->n.n_input; i < net->n.n_total; i++) {
-        if (pool->dorm_w[i] <= 0.0f) (*unprotected)++;
-        else if (cfg->protect_w > 0.0f && pool->dorm_w[i] >= cfg->protect_w) (*protected_n)++;
+        if (pw[i] <= 0.0f) (*unprotected)++;
+        else if (cfg->protect_w > 0.0f && pw[i] >= cfg->protect_w) (*protected_n)++;
     }
+}
+
+/* Mean of a per-neuron value over the hidden neurons marked in set[]
+ * (indexed by hidden id); -1 if the set is empty. */
+static double mean_over_set(const float *value, const uint8_t *set, uint32_t n_input,
+                            uint32_t n_hidden) {
+    double sum = 0;
+    uint32_t n = 0;
+    for (uint32_t h = 0; h < n_hidden; h++) {
+        if (!set[h]) continue;
+        sum += value[n_input + h];
+        n++;
+    }
+    return n ? sum / n : -1.0;
 }
 
 /* Mean threshold of the hidden neurons marked in set[] (indexed by hidden id). */
@@ -258,7 +280,7 @@ int main(int argc, char **argv) {
         if (!probe) {
             learning_stdp(&net, &cfg, tick);
             memory_reactivate(&pool, &net, &cfg, tick, false);
-            homeostasis_step(&homeo, &net, &cfg, tick, pool.dorm_w);
+            homeostasis_step(&homeo, &net, &cfg, tick, protection_weight(&pool, &cfg));
             memory_maintenance(&pool, &net, &cfg, tick);
             explore_step(&pool, &net, &cfg, &rng_explore, tick);
         } else {
@@ -269,7 +291,17 @@ int main(int argc, char **argv) {
 
         const PresentationResult *r = experiment_observe(&ex, &cfg, &net, tick);
         if (r) {
-            csv_write_presentation(&log, r);
+            /* Diagnostics for the A/B collision: mean threshold and mean
+             * protection weight of A's original assembly (fixed once the
+             * withhold window starts). Added to a copy, since r is const. */
+            PresentationResult row = *r;
+            row.thr_a = row.prot_a = -1.0;
+            if (ex.has_ref_a) {
+                row.thr_a = mean_over_set(net.n.threshold, ex.orig_a, net.n.n_input, cfg.n_hidden);
+                row.prot_a = mean_over_set(protection_weight(&pool, &cfg), ex.orig_a, net.n.n_input,
+                                           cfg.n_hidden);
+            }
+            csv_write_presentation(&log, &row);
             if (cfg.withhold_to > 0) {
                 if (r->index + 1 == cfg.withhold_from) {
                     printf("  --- withhold starts\n");
@@ -284,8 +316,9 @@ int main(int argc, char **argv) {
                     print_pattern_memory(&net, &pool, &cfg, ex.patterns, r->index + 1);
                     react_a_at_probe = pool.react_watch;
                     count_protection(&pool, &net, &cfg, &unprot_at_probe, &prot_at_probe);
-                    printf("    capacity: %" PRIu32 " hidden neurons unprotected (no dormant weight), %" PRIu32
-                           " strongly protected (dormant weight >= protect_w)\n", unprot_at_probe, prot_at_probe);
+                    printf("    capacity: %" PRIu32 " hidden neurons unprotected (no %s weight), %" PRIu32
+                           " strongly protected (that weight >= protect_w)\n", unprot_at_probe,
+                           cfg.protect_src == 1 ? "forgotten" : "dormant", prot_at_probe);
                     print_probe(&ex, &pool, &net, &cfg, r, thr_orig_at_start,
                                 react_a_at_probe - react_a_at_start);
                     printf("  --- return phase (A presentations)\n");

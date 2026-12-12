@@ -694,8 +694,8 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
                suffix[v], cr[v].t3, suffix[v], cr[v].probe, suffix[v], cr[v].target, suffix[v], cr[v].auc);
     }
     printf(",cos_ref1=%.3f,auc_ref=%.3f,react_withhold=%" PRIu64 ",unprot_probe=%" PRIu32
-           ",prot_probe=%" PRIu32 ",protect_w=%.2f,shadow_ref=%" PRIu32 "\n", cos_ref1, auc_ref,
-           react_withhold, unprot_probe, prot_probe, (double)cfg->protect_w, cfg->shadow_ref);
+           ",prot_probe=%" PRIu32 ",protect_w=%.2f,shadow_ref=%" PRIu32 ",protect_src=%" PRIu32 "\n", cos_ref1, auc_ref,
+           react_withhold, unprot_probe, prot_probe, (double)cfg->protect_w, cfg->shadow_ref, cfg->protect_src);
     free(p1);
     free(p3);
 }

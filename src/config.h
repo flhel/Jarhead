@@ -66,7 +66,7 @@
     X(float, stdp_trace_min,  0.01f,     "pre traces below this are skipped (speed)")    \
     /* --- homeostasis (slow) --- */                                                     \
     X(u32,   homeostasis,     1,         "1 = homeostasis on, 0 = off")                  \
-    X(u32,   homeo_ratio,     100,       "homeostasis runs once per this many ticks "     \
+    X(u32,   homeo_ratio,     200,       "homeostasis runs once per this many ticks "     \
                                          "(STDP runs every tick)")                       \
     X(float, target_rate,     0.03f,     "target firing rate; keep below the budget limit "\
                                          "k/n_hidden * present/(present+gap)")         \
@@ -79,6 +79,9 @@
                                          "(0 = each neuron keeps its initial total)")    \
     X(float, protect_w,       0.5f,      "threshold LOWERING is divided by 1 + dormant "   \
                                          "weight / protect_w (reserved neurons; 0 = off)")\
+    X(u32,   protect_src,     1,         "weight used by protect_w: 0 = dormant weight, " \
+                                         "1 = forgotten consolidated weight (decaying + " \
+                                         "dormant; dormant_pool.h)")                    \
     X(u32,   scale_mode,      1,         "0 = scale up and down, 1 = ceiling: only "       \
                                          "scale down (lets unused weights decay)")       \
     X(u32,   scale_recurrent, 0,         "1 = scaling also covers hidden->hidden "        \
