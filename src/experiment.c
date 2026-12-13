@@ -91,7 +91,7 @@ static double cosine(const uint32_t *a, const uint32_t *b, uint32_t n) {
 /* ---- setup ----------------------------------------------------------------- */
 
 bool experiment_novel_fits(const Config *cfg) {
-    if (cfg->protocol != 1 || !cfg->novel_probe) return false;
+    if (cfg->protocol == 0 || !cfg->novel_probe) return false;
     uint32_t K = (uint32_t)(cfg->pattern_density * (float)cfg->n_input + 0.5f);
     uint32_t S = (uint32_t)(cfg->pattern_overlap * (float)K + 0.5f);
     return (uint64_t)S + (uint64_t)(cfg->n_patterns + 1) * (K - S) <= cfg->n_input;
@@ -100,6 +100,90 @@ bool experiment_novel_fits(const Config *cfg) {
 uint32_t experiment_ctrl_probes(const Config *cfg) {
     if (!cfg->probe || !experiment_novel_fits(cfg)) return 0;
     return cfg->probe_unique ? 6u : 2u;
+}
+
+/* Patterns shown in the body of continual phase k (protocol 2). */
+static uint32_t cl_body_patterns(const Config *cfg, uint32_t k, uint32_t *out) {
+    uint32_t n = 0;
+    if (cfg->cl_schedule == 0) {
+        out[n++] = 4 + k; out[n++] = 2; out[n++] = 3;   /* new + C, D */
+    } else {
+        for (uint32_t p = 0; p <= 4 + k; p++) out[n++] = p; /* all learned + new */
+    }
+    return n;
+}
+
+int experiment_parse_return(const char *s, uint32_t cl_new, uint32_t *out) {
+    int n = 0;
+    for (; s && *s; s++) {
+        uint32_t p = (uint32_t)(*s - 'A');
+        /* Valid: A (0), B (1) or a new pattern (4 .. 3 + cl_new). Note: if *s is
+         * below 'A', the unsigned subtraction wraps to a huge value and fails too. */
+        if (!(p <= 1 || (p >= 4 && p < 4 + cl_new)) || n >= CL_MAX_RETURN) return -1;
+        for (int j = 0; j < n; j++) if (out[j] == p) return -1;
+        out[n++] = p;
+    }
+    return n;
+}
+
+uint32_t experiment_cl_length(const Config *cfg) {
+    if (cfg->protocol != 2) return 0;
+    uint32_t tmp[64 + 4], total = 0;
+    for (uint32_t k = 0; k < cfg->cl_new; k++) {
+        /* Z1 + body + probes of A, B and the k older new patterns + Z2 */
+        total += 1 + cfg->cl_cycles * cl_body_patterns(cfg, k, tmp) + (2 + k) + 1;
+    }
+    int n_ret = experiment_parse_return(cfg->cl_return, cfg->cl_new, tmp);
+    if (n_ret > 0) total += 1 + cfg->cl_cycles * ((uint32_t)n_ret + 2); /* return: Z1 + body */
+    return total;
+}
+
+/* Fills the schedule from presentation 'from' on with the continual phases
+ * (protocol 2, see ClPhase in experiment.h). */
+static void cl_build(Experiment *ex, const Config *cfg, Rng *rng, uint32_t from) {
+    uint32_t i = from, body[64 + 4], z = ex->n_patterns + CTRL_F;
+    for (uint32_t k = 0; k < ex->n_new && i < ex->n_schedule; k++) {
+        ex->cl[k].first = i;
+        ex->cl[k].z_margin = -2.0;
+        for (int g = 0; g < 5; g++) ex->cl[k].land[g] = -1.0;
+        for (uint32_t p = 0; p < 64; p++) ex->cl[k].old_margin[p] = -2.0;
+        ex->schedule[i] = z; ex->cl_role[i] = CL_Z1; ex->cl_phase[i++] = k;
+        uint32_t n = cl_body_patterns(cfg, k, body);
+        for (uint32_t c = 0; c < cfg->cl_cycles; c++) {
+            if (cfg->pattern_order == 1) shuffle(body, n, rng);
+            for (uint32_t j = 0; j < n && i < ex->n_schedule; j++) {
+                ex->schedule[i] = body[j]; ex->cl_phase[i++] = k;
+            }
+        }
+        uint32_t old[64], n_old = 0;
+        old[n_old++] = 0; old[n_old++] = 1;                  /* A, B */
+        for (uint32_t q = 0; q < k; q++) old[n_old++] = 4 + q; /* older new patterns */
+        for (uint32_t j = 0; j < n_old && i < ex->n_schedule; j++) {
+            ex->schedule[i] = old[j]; ex->cl_role[i] = CL_OLD_PROBE; ex->cl_phase[i++] = k;
+        }
+        if (i < ex->n_schedule) {
+            ex->cl[k].last = i;
+            ex->schedule[i] = z; ex->cl_role[i] = CL_Z2; ex->cl_phase[i++] = k;
+        }
+    }
+    /* Return phase (phase index n_new): Z1, then the returned patterns + C, D. */
+    if (ex->n_ret == 0 || i >= ex->n_schedule) return;
+    ClPhase *r = &ex->cl[ex->n_new];
+    r->first = i;
+    r->z_margin = -2.0;
+    for (int g = 0; g < 5; g++) r->land[g] = -1.0;
+    for (uint32_t p = 0; p < 64; p++) r->old_margin[p] = -2.0;
+    ex->schedule[i] = z; ex->cl_role[i] = CL_Z1; ex->cl_phase[i++] = ex->n_new;
+    uint32_t n = 0;
+    for (uint32_t j = 0; j < ex->n_ret; j++) body[n++] = ex->ret[j];
+    body[n++] = 2; body[n++] = 3;
+    for (uint32_t c = 0; c < cfg->cl_cycles; c++) {
+        if (cfg->pattern_order == 1) shuffle(body, n, rng);
+        for (uint32_t j = 0; j < n && i < ex->n_schedule; j++) {
+            ex->schedule[i] = body[j]; ex->cl_phase[i++] = ex->n_new;
+        }
+    }
+    r->last = i - 1;
 }
 
 bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
@@ -139,6 +223,22 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
     }
     ex->patterns   = calloc((P + N_CTRL) * ex->n_input, 1); /* + rows for the control patterns */
     ex->ctrl_ref   = calloc(N_CTRL * nh, sizeof *ex->ctrl_ref);
+    ex->n_new = cfg->protocol == 2 ? cfg->cl_new : 0;
+    ex->cl_from = cfg->protocol == 2 ? cfg->withhold_to + cfg->p3_presentations : UINT32_MAX;
+    if (ex->n_new) {
+        ex->cl_role  = calloc(ex->n_schedule, sizeof *ex->cl_role);
+        ex->cl_phase = malloc(ex->n_schedule * sizeof *ex->cl_phase);
+        ex->cl_pref  = calloc(nh, sizeof *ex->cl_pref);
+        int n_ret = experiment_parse_return(cfg->cl_return, cfg->cl_new, ex->ret);
+        ex->n_ret = n_ret > 0 ? (uint32_t)n_ret : 0; /* main.c rejected invalid ones */
+        ex->cl       = calloc(ex->n_new + 1, sizeof *ex->cl); /* + return phase */
+        ex->ret_ref  = calloc((size_t)CL_MAX_RETURN * nh, sizeof *ex->ret_ref);
+        if (!ex->cl_role || !ex->cl_phase || !ex->cl_pref || !ex->cl || !ex->ret_ref) {
+            experiment_free(ex);
+            return false;
+        }
+        for (uint32_t i = 0; i < ex->n_schedule; i++) ex->cl_phase[i] = UINT32_MAX;
+    }
     ex->silence    = calloc(ex->n_input, 1);
     ex->schedule   = calloc(ex->n_schedule, sizeof *ex->schedule);
     ex->count      = calloc(nh, sizeof *ex->count);
@@ -203,12 +303,14 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
         }
         if (ctrl) continue;
         int phase = 0;
-        if (cfg->protocol == 1) phase = i < cfg->withhold_from ? 0 : (i < cfg->withhold_to ? 1 : 2);
+        if (i >= ex->cl_from) break; /* protocol 2: continual phases, cl_build below */
+        if (cfg->protocol >= 1) phase = i < cfg->withhold_from ? 0 : (i < cfg->withhold_to ? 1 : 2);
         if (cycle_pos == cycle_len || phase != last_phase) {
             cycle_len = 0;
             for (uint32_t p = 0; p < P; p++) {
                 bool allowed = true;
-                if (cfg->protocol == 1) {
+                if (cfg->protocol >= 1) {
+                    if (p >= 4) allowed = false;              /* new patterns: continual phases only */
                     if (phase == 0 && p == 1) allowed = false; /* no B in phase 1 */
                     if (phase == 1 && p == 0) allowed = false; /* no A in phase 2 */
                 }
@@ -226,6 +328,7 @@ bool experiment_init(Experiment *ex, const Config *cfg, Rng *rng) {
         if (i == ex->probe_index) ex->schedule[i] = 0; /* frozen A probe */
     }
     free(cycle);
+    if (ex->n_new) cl_build(ex, cfg, rng, ex->cl_from);
     return true;
 }
 
@@ -250,6 +353,11 @@ void experiment_free(Experiment *ex) {
     free(ex->windows);
     free(ex->results);
     free(ex->ctrl_ref);
+    free(ex->cl_role);
+    free(ex->cl_phase);
+    free(ex->cl_pref);
+    free(ex->ret_ref);
+    free(ex->cl);
     *ex = (Experiment){0};
 }
 
@@ -274,11 +382,16 @@ static void close_window(Experiment *ex, uint32_t end_presentation) {
     double si_sum = 0;
     bool first = ex->n_windows == 0;
 
+    /* Only patterns shown in this window count (a pattern not shown would add a
+     * response of 0 to "the others" and inflate every neuron's SI). */
+    uint32_t P_shown = 0;
+    for (uint32_t p = 0; p < P; p++) P_shown += ex->resp_n[p] > 0;
     for (uint32_t h = 0; h < nh; h++) {
         double total = 0, r_best = -1.0;
         int32_t best = -1;
         for (uint32_t p = 0; p < P; p++) {
-            double r = ex->resp_n[p] ? ex->resp[(size_t)h * P + p] / ex->resp_n[p] : 0.0;
+            if (!ex->resp_n[p]) continue;
+            double r = ex->resp[(size_t)h * P + p] / ex->resp_n[p];
             total += r;
             if (r > r_best) { r_best = r; best = (int32_t)p; }
         }
@@ -286,8 +399,8 @@ static void close_window(Experiment *ex, uint32_t end_presentation) {
         float new_si = 0.0f;
         if (total > 0) {
             new_pref = best;
-            if (P > 1) {
-                double others = (total - r_best) / (P - 1);
+            if (P_shown > 1) {
+                double others = (total - r_best) / (P_shown - 1);
                 new_si = (float)((r_best - others) / (r_best + others));
             }
             w.active++;
@@ -319,6 +432,48 @@ static void close_window(Experiment *ex, uint32_t end_presentation) {
 /* Frozen control probe of kind k (experiment.h): stores the counts at the
  * first probe, computes the margin at the second. Touches none of the
  * per-pattern state (response sets, windows), like the A probe. */
+/* Continual learning, start of a phase: assigns every hidden neuron to the
+ * learned pattern it is selective for (SI > 0.5 over the latest responses of
+ * all learned patterns, same SI as close_window) or marks it free (-1). */
+static uint32_t cl_assign(Experiment *ex) {
+    uint32_t nh = ex->n_hidden, P = ex->n_patterns, n_learned = 0, n_free = 0;
+    for (uint32_t p = 0; p < P; p++) n_learned += ex->has_set[p];
+    for (uint32_t h = 0; h < nh; h++) {
+        double total = 0, r_best = -1.0;
+        int32_t best = -1;
+        for (uint32_t p = 0; p < P; p++) {
+            if (!ex->has_set[p]) continue;
+            double r = ex->last_count[(size_t)p * nh + h];
+            total += r;
+            if (r > r_best) { r_best = r; best = (int32_t)p; }
+        }
+        double si = 0.0;
+        if (total > 0 && n_learned > 1) {
+            double others = (total - r_best) / (n_learned - 1);
+            si = (r_best - others) / (r_best + others);
+        }
+        ex->cl_pref[h] = si > 0.5 ? best : -1;
+        n_free += ex->cl_pref[h] < 0;
+    }
+    return n_free;
+}
+
+/* Continual learning, end of phase ph: splits the new pattern's latest
+ * response by the assignment made at the start of the phase. */
+static void cl_landing(Experiment *ex, uint32_t ph) {
+    uint32_t nh = ex->n_hidden, np = 4 + ph;
+    const uint32_t *b = &ex->last_count[(size_t)np * nh];
+    double total = 0, part[5] = {0};
+    for (uint32_t h = 0; h < nh; h++) {
+        if (!b[h]) continue;
+        total += b[h];
+        int32_t a = ex->cl_pref[h];
+        int g = a < 0 ? 0 : (a == 0 ? 1 : (a == 1 ? 2 : (a <= 3 ? 3 : 4)));
+        part[g] += b[h];
+    }
+    for (int g = 0; g < 5; g++) ex->cl[ph].land[g] = total > 0 ? part[g] / total : -1.0;
+}
+
 static PresentationResult *evaluate_ctrl(Experiment *ex, int k, uint32_t tick) {
     uint32_t nh = ex->n_hidden;
     uint32_t *ref = &ex->ctrl_ref[(size_t)k * nh];
@@ -331,19 +486,39 @@ static PresentationResult *evaluate_ctrl(Experiment *ex, int k, uint32_t tick) {
         r.hidden_spikes += ex->count[i];
         r.distinct += ex->count[i] > 0;
     }
-    if (r.index == ex->ctrl_idx[k][0]) {
+    /* Continual-learning Z probes (protocol 2) reuse kind CTRL_F, but must not
+     * overwrite the A/B/A result in ctrl_margin / ctrl_cos. */
+    uint8_t role = ex->cl_role ? ex->cl_role[r.index] : CL_NORMAL;
+    if (r.index == ex->ctrl_idx[k][0] || role == CL_Z1) {
         for (uint32_t i = 0; i < nh; i++) ref[i] = ex->count[i];
+        if (role == CL_Z1) ex->cl[ex->cl_phase[r.index]].n_free = cl_assign(ex);
+        /* Return phase starts: keep each returned pattern's last trained
+         * response (from before it was dropped) as reference for cos_ref. */
+        if (role == CL_Z1 && ex->cl_phase[r.index] == ex->n_new) {
+            for (uint32_t j = 0; j < ex->n_ret; j++)
+                for (uint32_t i = 0; i < nh; i++)
+                    ex->ret_ref[(size_t)j * nh + i] = ex->last_count[(size_t)ex->ret[j] * nh + i];
+        }
     } else {
         double same = cosine(ex->count, ref, nh), best_d = -1.0, best_a = -1.0;
         for (uint32_t q = 0; q < ex->n_patterns; q++) {
             if (!ex->has_set[q]) continue;
             double c = cosine(ex->count, &ex->last_count[(size_t)q * nh], nh);
             if (c > best_a) best_a = c;
-            if (q >= 2 && c > best_d) best_d = c; /* distractors C, D */
+            if ((q == 2 || q == 3) && c > best_d) best_d = c; /* distractors C, D */
         }
-        r.cos_same = ex->ctrl_cos[k] = same;
-        if (best_d >= 0) r.margin_dist = ex->ctrl_margin[k][0] = same - best_d;
-        if (best_a >= 0) r.margin = ex->ctrl_margin[k][1] = same - best_a;
+        r.cos_same = same;
+        if (best_d >= 0) r.margin_dist = same - best_d;
+        if (best_a >= 0) r.margin = same - best_a;
+        if (role == CL_Z2) {
+            uint32_t ph = ex->cl_phase[r.index];
+            ex->cl[ph].z_margin = r.margin;
+            cl_landing(ex, ph);
+        } else {
+            ex->ctrl_cos[k] = same;
+            ex->ctrl_margin[k][0] = r.margin_dist;
+            ex->ctrl_margin[k][1] = r.margin;
+        }
     }
     for (uint32_t i = 0; i < nh; i++) ex->count[i] = 0;
     if (ex->n_results >= ex->n_schedule) return NULL;
@@ -359,7 +534,9 @@ static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
     PresentationResult r = {.index = ex->n_results, .pattern = p, .tick_end = tick,
                             .consistency = -1.0, .separation = -1.0, .recognized = -1,
                             .cos_same = -1.0, .cos_diff = -1.0, .cos_other_max = -1.0,
-                            .cos_ref = -1.0, .probe = ex->n_results == ex->probe_index,
+                            .cos_ref = -1.0,
+                            .probe = ex->n_results == ex->probe_index ||
+                                     (ex->cl_role && ex->cl_role[ex->n_results] == CL_OLD_PROBE),
                             .recognized_cos = -1, .margin = -2.0, .margin_dist = -2.0};
     for (uint32_t i = 0; i < nh; i++) {
         r.hidden_spikes += ex->count[i];
@@ -385,7 +562,7 @@ static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
             if (j > best_other) best_other = j;
             if (c > best_cos_other) best_cos_other = c;
             /* Distractors (A/B/A): patterns C (2) and D (3), present in all phases. */
-            if (q >= 2 && c > best_cos_dist) best_cos_dist = c;
+            if ((q == 2 || q == 3) && c > best_cos_dist) best_cos_dist = c;
         }
     }
     if (n_other > 0) {
@@ -399,6 +576,8 @@ static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
     }
     r.margin = (r.cos_same >= 0 && n_other > 0) ? r.cos_same - best_cos_other : -2.0;
     r.margin_dist = (r.cos_same >= 0 && best_cos_dist >= 0) ? r.cos_same - best_cos_dist : -2.0;
+    /* Continual learning: an older pattern's frozen probe at the end of a phase. */
+    if (ex->cl_role && ex->cl_role[r.index] == CL_OLD_PROBE) ex->cl[ex->cl_phase[r.index]].old_margin[p] = r.margin;
 
 
     /* Withhold reference: A's last response before the window is the original
@@ -413,6 +592,11 @@ static PresentationResult *evaluate(Experiment *ex, uint32_t p, uint32_t tick) {
         } else if (ex->has_ref_a) { /* the probe, and every A presentation after the window */
             r.cos_ref = cosine(ex->count, ex->ref_a, nh);
         }
+    }
+    /* Return phase (protocol 2): compare with the pattern's old code instead. */
+    if (ex->n_ret && ex->cl_phase[r.index] == ex->n_new) {
+        for (uint32_t j = 0; j < ex->n_ret; j++)
+            if (ex->ret[j] == p) r.cos_ref = cosine(ex->count, &ex->ret_ref[(size_t)j * nh], nh);
     }
 
     /* Keep a copy of this presentation's counts for callers (diagnostics). */
@@ -458,7 +642,7 @@ static void checkpoint(Experiment *ex, uint32_t p, uint32_t pres, uint32_t k) {
         if (q == p || !ex->has_set[q]) continue;
         double c = cosine(ex->count, &ex->last_count[(size_t)q * nh], nh);
         if (c > best_a) best_a = c;
-        if (q >= 2 && c > best_d) best_d = c;
+        if ((q == 2 || q == 3) && c > best_d) best_d = c; /* distractors C, D */
     }
     size_t at = (size_t)pres * ex->n_checks + k;
     if (best_d >= 0) ex->chk[0][at] = (float)(same - best_d);
@@ -475,8 +659,9 @@ const PresentationResult *experiment_observe(Experiment *ex, const Config *cfg,
         if (id >= net->n.n_input) ex->count[id - net->n.n_input]++;
     }
     uint32_t pres = tick / period;
-    /* Checkpoints for A (ticks to criterion) and B (B-learning measure). */
-    if (ex->schedule[pres] <= 1 &&
+    /* Checkpoints for A (ticks to criterion), B (B-learning measure) and the
+     * new patterns of protocol 2 (not for the control patterns). */
+    if ((ex->schedule[pres] <= 1 || (ex->schedule[pres] >= 4 && ex->schedule[pres] < ex->n_patterns)) &&
         ((phase + 1) % ex->crit_check == 0 || phase == cfg->present_ticks - 1)) {
         checkpoint(ex, ex->schedule[pres], pres, phase / ex->crit_check);
     }
@@ -667,7 +852,7 @@ bool experiment_is_probe(const Experiment *ex, const Config *cfg, uint32_t tick)
     if (pres == ex->probe_index) return true;
     for (int k = 0; k < N_CTRL; k++)
         if (pres == ex->ctrl_idx[k][0] || pres == ex->ctrl_idx[k][1]) return true;
-    return false;
+    return ex->cl_role && pres < ex->n_schedule && ex->cl_role[pres] != CL_NORMAL;
 }
 
 /* Result of the criterion for one margin version (see experiment.h). */
@@ -762,9 +947,9 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
     for (uint32_t i = 0; i < ex->n_results; i++) {
         const PresentationResult *r = &ex->results[i];
         if (r->pattern != 0) continue;
-        if (r->probe) { probe = r; continue; }
+        if (r->probe) { if (r->index == ex->probe_index) probe = r; continue; } /* not continual probes */
         if (r->index < ex->withhold_from) p1[n1++] = i;
-        else if (r->index >= ex->withhold_to) {
+        else if (r->index >= ex->withhold_to && r->index < ex->cl_from) { /* phase 3 only */
             p3[n3++] = i;
             if (n_ref < 10) {
                 if (n_ref == 0) cos_ref1 = r->cos_ref;
@@ -862,4 +1047,132 @@ void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t reac
     free(p1);
     free(p2);
     free(p3);
+}
+
+/* ---- continual learning (protocol 2) ----------------------------------------- */
+
+/* Pool per phase (protocol 2): state at the phase end, and what happened
+ * during it (difference to the state at its start). Phase n_new = return. */
+static void print_cl_pool(const Experiment *ex, const Config *cfg) {
+    uint32_t n_ph = ex->n_new + (ex->n_ret ? 1 : 0);
+    printf("  pool per phase: traces at the end, went dormant / evicted / deleted / reactivated during it,\n"
+           "  traces from the returned patterns' unique inputs, age of the oldest trace (ticks)\n");
+    for (uint32_t k = 0; k < n_ph; k++) {
+        const ClPool *a = &ex->cl[k].pool;
+        const ClPool *b = k + 1 < n_ph ? &ex->cl[k + 1].pool : &ex->pool_end;
+        if (!a->set || !b->set) continue;
+        char name = k < ex->n_new ? (char)('A' + 4 + k) : 'R';
+        printf("    %c: pool %5u  dormant %5" PRIu64 "  evicted %5" PRIu64 "  deleted %5" PRIu64
+               "  react %4" PRIu64 "  oldest %6u", name, b->count, b->dormant - a->dormant,
+               b->evicted - a->evicted, b->deleted - a->deleted, b->reactivated - a->reactivated,
+               b->oldest_age);
+        for (uint32_t j = 0; j < ex->n_ret; j++) printf("  %c %4u", (char)('A' + ex->ret[j]), b->traces[j]);
+        printf("\n");
+        printf("CLP,seed=%" PRIu64 ",phase=%u,name=%c,pool=%u,dormant=%" PRIu64 ",evicted=%" PRIu64
+               ",deleted=%" PRIu64 ",react=%" PRIu64 ",oldest=%u", cfg->seed, k, name, b->count,
+               b->dormant - a->dormant, b->evicted - a->evicted, b->deleted - a->deleted,
+               b->reactivated - a->reactivated, b->oldest_age);
+        for (uint32_t j = 0; j < ex->n_ret; j++) printf(",tr_%c=%u", (char)('A' + ex->ret[j]), b->traces[j]);
+        printf("\n");
+    }
+}
+
+/* Collects into list the result indices of pattern p's non-probe
+ * presentations with index in [from, to]; returns how many. */
+static uint32_t collect(const Experiment *ex, uint32_t p, uint32_t from, uint32_t to, uint32_t *list) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ex->n_results; i++) {
+        const PresentationResult *r = &ex->results[i];
+        if (r->pattern == p && !r->probe && r->index >= from && r->index <= to) list[n++] = i;
+    }
+    return n;
+}
+
+/* Return phase (cl_return): per returned pattern, ticks to criterion when it
+ * was first learned and when it returns, its probe margin just before the
+ * return (vs Z's), and cos_ref (similarity to its old code). */
+static void print_cl_return(const Experiment *ex, const Config *cfg, double target, uint32_t *list) {
+    if (!ex->n_ret) return;
+    const ClPhase *ret = &ex->cl[ex->n_new], *prev = &ex->cl[ex->n_new - 1];
+    printf("  return phase (%s + C, D): ticks to criterion first learning -> return, probe margin\n"
+           "  before the return (Z), margin of the first return presentation, cos_ref first / mean of 10\n",
+           cfg->cl_return);
+    for (uint32_t j = 0; j < ex->n_ret; j++) {
+        uint32_t p = ex->ret[j], n;
+        /* First learning: A in A/B/A phase 1, B in phase 2, a new pattern in its own phase. */
+        if (p == 0) n = collect(ex, 0, 0, ex->withhold_from - 1, list);
+        else if (p == 1) n = collect(ex, 1, ex->withhold_from, ex->withhold_to - 1, list);
+        else n = collect(ex, p, ex->cl[p - 4].first, ex->cl[p - 4].last, list);
+        int n_first, t_first, n_ret, t_ret;
+        find_criterion(ex, list, n, 0, target, &n_first, &t_first);
+        n = collect(ex, p, ret->first, ret->last, list);
+        find_criterion(ex, list, n, 0, target, &n_ret, &t_ret);
+        double m1 = n ? end_margin(&ex->results[list[0]], 0) : -2.0;
+        double cos1 = n ? ex->results[list[0]].cos_ref : -1.0, cos10 = 0.0;
+        uint32_t c = 0;
+        for (uint32_t k = 0; k < n && k < 10; k++) { cos10 += ex->results[list[k]].cos_ref; c++; }
+        cos10 = c ? cos10 / c : -1.0;
+        double end = mean_end_margin(ex, list, n, n > 3 ? n - 3 : 0, 0);
+        char name = (char)('A' + p);
+        printf("    %c: t %5d -> %5d  probe %+5.2f (Z %+5.2f)  first %+5.2f  cos_ref %.2f / %.2f  end %+5.2f\n",
+               name, t_first, t_ret, prev->old_margin[p], prev->z_margin, m1, cos1, cos10, end);
+        printf("RET,seed=%" PRIu64 ",pat=%c,t_first=%d,t_ret=%d,probe=%.3f,z=%.3f,m1=%.3f,cos1=%.3f"
+               ",cos10=%.3f,end=%.3f,n_free=%u\n", cfg->seed, name, t_first, t_ret, prev->old_margin[p],
+               prev->z_margin, m1, cos1, cos10, end, ret->n_free);
+    }
+}
+
+void experiment_print_continual(const Experiment *ex, const Config *cfg) {
+    if (!ex->n_new) return;
+    /* Same bar as for A in phase 1 and B in phase 2: margin vs C, D >=
+     * crit_frac * A's own end-of-phase-1 margin (mean of A's last 3). */
+    uint32_t *list = calloc(ex->n_results, sizeof *list);
+    if (!list) return;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ex->n_results && ex->results[i].index < ex->withhold_from; i++)
+        if (ex->results[i].pattern == 0) list[n++] = i;
+    double target = ex->crit_frac * mean_end_margin(ex, list, n, n > 3 ? n - 3 : 0, 0);
+
+    printf("  continual learning (%s): per new pattern, free neurons at its start, ticks to "
+           "criterion\n  (target %.2f), end margin vs C,D, where it lands (free / A / B / C,D / "
+           "older new),\n  and how many older patterns are still recognizable (probe margin > Z's)\n",
+           cfg->cl_schedule ? "all learned + new" : "new + C, D", target);
+    for (uint32_t k = 0; k < ex->n_new; k++) {
+        const ClPhase *c = &ex->cl[k];
+        uint32_t np = 4 + k;
+        n = 0;
+        for (uint32_t i = 0; i < ex->n_results; i++) {
+            const PresentationResult *r = &ex->results[i];
+            if (r->index >= c->first && r->index <= c->last && r->pattern == np && !r->probe)
+                list[n++] = i;
+        }
+        int n_crit, t_crit;
+        find_criterion(ex, list, n, 0, target, &n_crit, &t_crit);
+        double own = mean_end_margin(ex, list, n, n > 3 ? n - 3 : 0, 0);
+        uint32_t old_n = 0, old_ok = 0;
+        double old_sum = 0;
+        for (uint32_t p = 0; p < ex->n_patterns; p++) {
+            if (c->old_margin[p] < -1.5) continue;
+            old_n++;
+            old_sum += c->old_margin[p];
+            old_ok += c->z_margin > -1.5 && c->old_margin[p] > c->z_margin;
+        }
+        char name = (char)('A' + np);
+        printf("    %c: free %3u  t %5d  end %+5.2f  lands %3.0f/%3.0f/%3.0f/%3.0f/%3.0f%%  "
+               "Z %+5.2f  older recognizable %u/%u (mean %+5.2f)\n",
+               name, c->n_free, t_crit, own, 100 * c->land[0], 100 * c->land[1], 100 * c->land[2],
+               100 * c->land[3], 100 * c->land[4], c->z_margin, old_ok, old_n,
+               old_n ? old_sum / old_n : 0.0);
+        printf("CL,seed=%" PRIu64 ",phase=%u,new=%c,n_free=%u,t_new=%d,own_new=%.3f,z=%.3f"
+               ",land_free=%.3f,land_a=%.3f,land_b=%.3f,land_cd=%.3f,land_new=%.3f"
+               ",old_n=%u,old_ok=%u,old_mean=%.3f",
+               cfg->seed, k, name, c->n_free, t_crit, own, c->z_margin, c->land[0], c->land[1],
+               c->land[2], c->land[3], c->land[4], old_n, old_ok, old_n ? old_sum / old_n : 0.0);
+        for (uint32_t p = 0; p < ex->n_patterns; p++)
+            if (c->old_margin[p] > -1.5) printf(",m_%c=%.3f", (char)('A' + p), c->old_margin[p]);
+        printf("\n");
+    }
+    print_cl_pool(ex, cfg);
+    print_cl_return(ex, cfg, target, list);
+    free(list);
 }

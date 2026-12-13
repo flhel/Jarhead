@@ -290,12 +290,39 @@ static void print_return_line(const Experiment *ex, const DormantPool *pool, con
            u.n_react, u.react_fired);
 }
 
+/* Pool state for the continual-learning log (experiment.h ClPool). unique
+ * holds one input mask per returned pattern (its inputs no other pattern
+ * has), so their traces can be counted without the shared inputs. */
+static ClPool pool_snapshot(const DormantPool *pool, const Experiment *ex, const uint8_t *unique,
+                            uint32_t tick) {
+    ClPool s = {.set = true, .count = pool->count};
+    s.dormant = pool->went_dormant[0] + pool->went_dormant[1];
+    s.evicted = pool->evicted[0] + pool->evicted[1];
+    s.deleted = pool->pruned[0] + pool->pruned[1];
+    s.reactivated = pool->reactivated[0] + pool->reactivated[1];
+    for (uint32_t j = 0; j < ex->n_ret; j++)
+        s.traces[j] = pool_count_from_pattern(pool, &unique[(size_t)j * ex->n_input]);
+    if (pool->age_head >= 0) s.oldest_age = tick - pool->e[pool->age_head].tick_in; /* age_head = oldest */
+    return s;
+}
+
 int main(int argc, char **argv) {
     Config cfg = config_defaults();
     int parsed = config_parse_args(&cfg, argc, argv);
     if (parsed > 0) return 0;
+    /* Continual learning: A, B, C, D plus cl_new new patterns. Set before
+     * validation, which checks that all patterns fit into the input layer. */
+    if (parsed == 0 && cfg.protocol == 2) cfg.n_patterns = 4 + cfg.cl_new;
     if (parsed < 0 || !config_validate(&cfg, stderr)) return 1;
-    if (cfg.protocol == 1) {
+    {
+        uint32_t tmp[CL_MAX_RETURN];
+        if (cfg.protocol == 2 && experiment_parse_return(cfg.cl_return, cfg.cl_new, tmp) < 0) {
+            fprintf(stderr, "config error: cl_return must list at most %d distinct patterns out of "
+                            "A, B, E .. (the new ones), e.g. AHM\n", CL_MAX_RETURN);
+            return 1;
+        }
+    }
+    if (cfg.protocol >= 1) {
         /* A/B/A: the phases define the withhold window (= phase 2, ending with
          * the frozen probe) and the run length. Set here, before the CSV
          * headers are written, so they document the effective values. */
@@ -304,7 +331,8 @@ int main(int argc, char **argv) {
         /* Extra frozen control probes in phase 2 (F, optionally unique-only A/F;
          * experiment.h), so B, C and D are shown as often as without them. */
         cfg.withhold_to += experiment_ctrl_probes(&cfg);
-        cfg.n_ticks = (cfg.withhold_to + cfg.p3_presentations) * (cfg.present_ticks + cfg.gap_ticks);
+        cfg.n_ticks = (cfg.withhold_to + cfg.p3_presentations + experiment_cl_length(&cfg)) *
+                      (cfg.present_ticks + cfg.gap_ticks);
     }
     /* Auto target rate (target_rate = 0): a fixed fraction of the highest rate
      * the energy budget allows, so it scales with k and n_hidden. Resolved
@@ -383,8 +411,23 @@ int main(int argc, char **argv) {
         return 1;
     }
     WeightAudit audit = {.pre_mask = ex.patterns, .post_mask = audit_post}; /* row 0 = A */
-    if (cfg.protocol == 1) net.audit = &audit;
+    if (cfg.protocol >= 1) net.audit = &audit;
     const uint32_t period = cfg.present_ticks + cfg.gap_ticks;
+
+    /* Continual learning: unique-input mask per returned pattern (pool_snapshot). */
+    uint8_t *ret_unique = calloc((size_t)CL_MAX_RETURN * cfg.n_input, 1);
+    if (!ret_unique) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
+    for (uint32_t j = 0; j < ex.n_ret; j++) {
+        for (uint32_t i = 0; i < cfg.n_input; i++) {
+            bool only = ex.patterns[(size_t)ex.ret[j] * cfg.n_input + i];
+            for (uint32_t q = 0; q < cfg.n_patterns && only; q++)
+                if (q != ex.ret[j] && ex.patterns[(size_t)q * cfg.n_input + i]) only = false;
+            ret_unique[(size_t)j * cfg.n_input + i] = only;
+        }
+    }
 
     for (uint32_t tick = 0; tick < cfg.n_ticks; tick++) {
         uint32_t pattern;
@@ -421,6 +464,9 @@ int main(int argc, char **argv) {
                                            cfg.n_hidden);
             }
             csv_write_presentation(&log, &row);
+            /* Continual learning: pool state at the start of every phase (Z1). */
+            if (ex.cl_role && ex.cl_role[r->index] == CL_Z1)
+                ex.cl[ex.cl_phase[r->index]].pool = pool_snapshot(&pool, &ex, ret_unique, tick);
             if (cfg.withhold_to > 0) {
                 if (r->index + 1 == cfg.withhold_from) {
                     printf("  --- withhold starts\n");
@@ -435,7 +481,7 @@ int main(int argc, char **argv) {
                     audit.on = true;
                     diag.aud_w0 = tracked_weight(&net);
                 }
-                if (r->probe) {
+                if (r->index == ex.probe_index) { /* the A/B/A probe (not continual probes) */
                     printf("  --- end of withhold, frozen probe of A\n");
                     print_explore_counts(&pool, "    exploration so far");
                     print_pattern_memory(&net, &pool, &cfg, ex.patterns, r->index + 1);
@@ -483,7 +529,7 @@ int main(int argc, char **argv) {
                     if (n_a) diag.a_frac_b += (double)fired / n_a;
                     n_b_phase2++;
                 }
-                if (r->pattern == 0 && r->index >= cfg.withhold_to) {
+                if (r->pattern == 0 && r->index >= cfg.withhold_to && r->index < ex.cl_from) {
                     print_return_line(&ex, &pool, &net, r, pool.react_watch - react_a_at_probe);
                 }
             }
@@ -505,6 +551,8 @@ int main(int argc, char **argv) {
         else          { hidden_spikes_off += st.hidden_spikes; ticks_off++; }
     }
     csv_close(&log);
+    ex.pool_end = pool_snapshot(&pool, &ex, ret_unique, cfg.n_ticks);
+    free(ret_unique);
 
     /* ---- summary ---- */
     NetStats st = network_stats(&net, &cfg);
@@ -536,9 +584,10 @@ int main(int argc, char **argv) {
     print_explore_counts(&pool, "  exploration (whole run)");
     if (cfg.withhold_to > 0) print_pattern_memory(&net, &pool, &cfg, ex.patterns, ex.n_results);
     experiment_print_summary(&ex, &net, &cfg);
-    if (cfg.protocol == 1) {
+    if (cfg.protocol >= 1) {
         experiment_print_aba(&ex, &cfg, react_a_at_probe - react_a_at_start, unprot_at_probe,
                              prot_at_probe, &diag);
+        if (cfg.protocol == 2) experiment_print_continual(&ex, &cfg);
     }
     printf("  output: %s/%s_ticks.csv, _presentations.csv%s\n", cfg.out_dir, cfg.run_name,
            cfg.log_raster ? ", _raster.csv" : "");

@@ -69,10 +69,14 @@ static void print_str(FILE *f, cfg_str v)     { fprintf(f, "%s", v); }
  *   max_out 320 (input neurons still reach half the hidden layer),
  *   p_recurrent 0.025 (same recurrent fan-in), pool_capacity 8192 and
  *   sprout_rate 0.4 (same per neuron). target_rate stays auto (0.015 here).
+ *   Protection is off (protect_w 0, protect_floor 0): with free neurons and a
+ *   learnable B it has no measurable effect (RESULTS.md [R9]); it only matters
+ *   when capacity is exhausted.
  */
 static const char *const PRESET_MAIN512[] = {
     "--n_hidden=512", "--k_winners=16", "--target_rate=0", "--max_out=320",
-    "--p_recurrent=0.025", "--pool_capacity=8192", "--sprout_rate=0.4", NULL};
+    "--p_recurrent=0.025", "--pool_capacity=8192", "--sprout_rate=0.4",
+    "--protect_w=0", "--protect_floor=0", NULL};
 
 static int parse_list(Config *cfg, int argc, char **argv);
 
@@ -228,11 +232,16 @@ bool config_validate(const Config *c, FILE *err) {
     ok &= check(c->protect_floor >= 0.0f && c->protect_floor <= 1.0f, err,
                 "protect_floor must be in [0, 1]");
     ok &= check(c->explore <= 1 && c->sprout_rate >= 0.0f, err, "explore must be 0/1, sprout_rate >= 0");
-    ok &= check(c->protocol <= 1, err, "protocol must be 0 or 1");
+    ok &= check(c->protocol <= 2, err, "protocol must be 0, 1 or 2");
     ok &= check(c->novel_probe <= 1 && c->probe_unique <= 1, err, "novel_probe and probe_unique must be 0 or 1");
-    ok &= check(c->protocol == 0 || (c->n_patterns == 4 && c->p1_presentations > 0 &&
+    ok &= check(c->protocol == 0 || (c->n_patterns == (c->protocol == 2 ? 4 + c->cl_new : 4) &&
+                                      c->p1_presentations > 0 &&
                                       c->p2_presentations > 0 && c->p3_presentations > 0), err,
-                "protocol 1 needs n_patterns = 4 and non-empty phases");
+                "protocol 1 needs n_patterns = 4, protocol 2 n_patterns = 4 + cl_new "
+                "(set by main.c), and non-empty phases");
+    ok &= check(c->protocol != 2 || (c->cl_new >= 1 && c->cl_new <= 60 && c->cl_cycles >= 1 &&
+                                      c->cl_schedule <= 1), err,
+                "protocol 2 needs cl_new in 1..60, cl_cycles >= 1, cl_schedule 0 or 1");
     ok &= check(c->crit_run >= 1, err, "crit_run must be >= 1");
     ok &= check(c->crit_frac > 0.0f && c->crit_frac <= 1.0f, err, "crit_frac must be in (0,1]");
     ok &= check(c->crit_check_ticks >= 1 && c->crit_check_ticks <= c->present_ticks, err,

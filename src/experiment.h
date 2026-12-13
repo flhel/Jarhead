@@ -79,6 +79,53 @@ typedef struct {
 /* Kinds of control probe (Experiment.ctrl_*). */
 enum { CTRL_F, CTRL_AU, CTRL_FU, N_CTRL };
 
+/*
+ * Continual learning (protocol 2): after the A/B/A protocol, cl_new phases
+ * each introduce one new pattern (pattern index 4 + k: E, F, G, ...). Phase k:
+ *   Z1   frozen probe of the never-learned control pattern (row n_patterns +
+ *        CTRL_F, called Z from here on; F in RESULTS.md [R6]-[R8])
+ *   body cl_cycles cycles of the allowed patterns: the new one + C, D
+ *        (cl_schedule 0) or every pattern learned so far + the new one (1)
+ *   old  frozen probes of every older pattern except C, D: A, B, E, ...
+ *   Z2   second frozen probe of Z
+ * At Z1 every hidden neuron is assigned to the learned pattern it is
+ * selective for (SI > 0.5 over the latest responses of all learned
+ * patterns) or marked free. At Z2 the new pattern's latest response is split
+ * by that assignment ("where it lands"). An older pattern counts as still
+ * recognizable if its probe margin (vs all other learned patterns) is above
+ * Z's margin measured the same way over the phase.
+ *
+ * Return phase (cl_return, e.g. "AHM"): after the last new pattern, one more
+ * phase (index cl_new) brings the listed older patterns back:
+ *   Z1   as above (neuron assignment, pool snapshot)
+ *   body cl_cycles cycles of the returned patterns + C, D, all interleaved
+ * Per returned pattern: ticks to criterion (same bar as everywhere) against
+ * its first learning, and cos_ref = cosine of each return presentation with
+ * the pattern's last trained response before it was dropped (its old code).
+ */
+enum { CL_NORMAL = 0, CL_OLD_PROBE, CL_Z1, CL_Z2 };
+enum { CL_MAX_RETURN = 8 };
+
+/* Dormant-pool state at one point of protocol 2, filled by main.c
+ * (experiment.c knows nothing about the pool). Counters are cumulative. */
+typedef struct {
+    bool     set;
+    uint32_t count;                  /* traces in the pool */
+    uint64_t dormant, evicted, deleted, reactivated;
+    uint32_t traces[CL_MAX_RETURN];  /* traces from each returned pattern's unique inputs */
+    uint32_t oldest_age;             /* ticks since the oldest trace went dormant; 0 = empty */
+} ClPool;
+
+typedef struct {
+    ClPool   pool;            /* pool state at the start of the phase (Z1) */
+    uint32_t first, last;     /* presentation range of the phase (Z1 .. Z2) */
+    uint32_t n_free;          /* free neurons at the start of the phase */
+    double   z_margin;        /* Z's margin over the phase (vs all learned), < -1.5 undefined */
+    double   land[5];         /* share of the new pattern's spikes from free neurons, A's,
+                                 B's, C/D's, older new patterns' neurons; -1 = no spikes */
+    double   old_margin[64];  /* per older pattern: probe margin; < -1.5 = not probed */
+} ClPhase;
+
 /* One closed assembly window (5 cycles). */
 typedef struct {
     uint32_t end_presentation; /* index of the last presentation in the window */
@@ -123,6 +170,17 @@ typedef struct {
     uint32_t *ctrl_ref;             /* N_CTRL rows of n_hidden: counts at the first probe */
     double   ctrl_margin[N_CTRL][2]; /* at the second probe: [0] vs C, D; [1] vs all; < -1.5 undefined */
     double   ctrl_cos[N_CTRL];      /* cos(second, first); < 0 undefined */
+    /* Continual learning (protocol 2, see ClPhase). */
+    uint32_t n_new;            /* new patterns (0 unless protocol 2) */
+    uint32_t cl_from;          /* first presentation of the continual part */
+    uint8_t  *cl_role;         /* per presentation: CL_NORMAL / CL_OLD_PROBE / CL_Z1 / CL_Z2 */
+    uint32_t *cl_phase;        /* per presentation: continual phase, or UINT32_MAX */
+    int32_t  *cl_pref;         /* per hidden neuron: assigned pattern at the current phase start, -1 = free */
+    ClPhase  *cl;              /* per phase; cl[n_new] = return phase (if n_ret > 0) */
+    uint32_t n_ret;            /* returned patterns (cl_return); 0 = no return phase */
+    uint32_t ret[CL_MAX_RETURN]; /* their pattern indices */
+    uint32_t *ret_ref;         /* n_ret rows of n_hidden: last trained response before the return */
+    ClPool   pool_end;         /* pool state at the end of the run (main.c) */
     /* A/B/A criterion (evaluated after the run, experiment_print_aba):
      * during every A (and B) presentation the margin of the counts accumulated so far
      * is recorded at checkpoints every crit_check ticks, in two versions:
@@ -189,6 +247,17 @@ bool experiment_novel_fits(const Config *cfg);
 /* Number of frozen control probes added to phase 2: 0 (no F), 2 (F only) or
  * 6 (F + unique-only A and F, probe_unique). main.c lengthens phase 2 by it. */
 uint32_t experiment_ctrl_probes(const Config *cfg);
+
+/* Presentations added by the continual-learning phases (protocol 2), else 0. */
+uint32_t experiment_cl_length(const Config *cfg);
+
+/* Parses cl_return (e.g. "AHM") into pattern indices; returns how many, or -1
+ * if a letter is not A, B or a new pattern (C, D are shown anyway), appears
+ * twice, or there are more than CL_MAX_RETURN. */
+int experiment_parse_return(const char *s, uint32_t cl_new, uint32_t *out);
+
+/* Continual-learning result (protocol 2): one "CL," line per phase. */
+void experiment_print_continual(const Experiment *ex, const Config *cfg);
 
 void experiment_print_aba(const Experiment *ex, const Config *cfg, uint64_t react_withhold,
                           uint32_t unprot_probe, uint32_t prot_probe, const AbaDiag *diag);

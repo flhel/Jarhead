@@ -586,3 +586,106 @@ What each mechanism does in main512:
   was not yet learnable ([R1]–[R3]); with free neurons and a learnable B it no longer matters.
 - **IDF:** no effect at overlap 0; at overlap 0.5 it is a large separation improvement whose
   forgetting needs a much longer phase 2 (see the 6× run above).
+
+---
+
+## 2026-12-13 — Continual learning (protocol 2)
+
+Input config for all runs (16 disjoint patterns fit): `--preset=main512 --n_input=256
+--pattern_density=0.0625 --p_input=0.5 --input_noise=0.0025 --p2_presentations=160
+--protocol=2`, 4 seeds. After A/B/A, 11 new patterns E…O are introduced one per phase
+(`cl_cycles` 20). "IDF" = `--idf_ref=0.2 --idf_mode=1 --cons_rel=0.5`; "protection" =
+`--protect_w=0.5 --protect_floor=0.9`. Run with `scripts/cl_run.sh`, tables with
+`scripts/cl_agg.awk` / `scripts/cl_ret_agg.awk`.
+
+> **Correction (SI fix):** `close_window()` used to count patterns that were not shown in a
+> window as responses of 0, which inflated every neuron's SI. Now only patterns shown in the
+> window count. Learning is unchanged, but the derived measures change: v1 seed 1, free neurons
+> after phase 1 120 → 219, B's spikes from A's old neurons 46% → 25%. The free-neuron and
+> landing numbers in [R3]–[R9] (e.g. "free neurons 122", "B from A's old 41%" in [R8]) are
+> therefore too low / too high; an 8-seed recheck is still to do. Savings, margins and cos_ref
+> do not use SI and are not affected.
+
+### Without and with rehearsal (`results/continual/tables.txt`)
+
+`cl_schedule 0`: each phase shows only the new pattern + C, D (older ones only as frozen
+probes). `cl_schedule 1` (reference): every pattern learned so far + the new one.
+
+| | schedule 0 (no rehearsal) | schedule 1 (rehearsal) |
+|---|---|---|
+| new patterns reaching the criterion | 11/11 in every config (~230–700 ticks, end margin 0.9–0.99) | the first 2–4, then 0/4 |
+| older patterns still recognizable (probe margin > Z) | almost none (0–2 of N) after one phase of disuse | nearly all, but their mean margin falls steadily (ov 0: 0.88 → 0.27) |
+| where a new pattern lands | 57–83% on the neurons of earlier new patterns | 50–87% on C, D's neurons |
+| free neurons | 1–25 (ov 0) | 0 early; later 70–370 (neurons turn unselective) |
+
+- **Without rehearsal** every new pattern is learned and the older ones fade; new patterns
+  recycle the neurons of the most recently forgotten patterns.
+- **With rehearsal** the capacity is about 6–8 patterns in total; after that no new pattern is
+  learned and the old codes blur.
+- **Protection** barely matters. Schedule 0: no retention benefit, and at overlap 0 it halves
+  the learning speed (~250 → ~500 ticks). Schedule 1, overlap 0: old margin at the end 0.49 vs
+  0.27, F learned 4/4 vs 2/4.
+- **IDF:** no effect at overlap 0; at overlap 0.5 it is required (schedule 0: ~240 vs ~2000
+  ticks, end margin 0.93 vs 0.6; schedule 1: without IDF not a single new pattern is learned).
+- Metric caveat: late in schedule 1 Z's margin is ~0, so "margin > Z" becomes a weak test.
+
+### Return after many new patterns: does the pool bring old patterns back?
+
+After phase O, a return phase (`--cl_return=AHM`) shows A, H and M again, interleaved with
+C, D, 20 cycles. A was last trained in A/B/A phase 3 (11 phases earlier), H 7 phases and M 2 phases before the
+return. Schedule 0, IDF, 4 seeds (`results/return/all.txt`). "cap 2048" = pool with
+`--pool_capacity=2048` instead of 8192, to force evictions.
+
+All three patterns had faded before the return in every config (probe margin −0.10 … −0.50,
+below Z's 0.20 … 0.42).
+
+**Ticks to criterion (first learning → return) and code preservation:**
+
+| | pattern | pool | delete | pool, cap 2048 |
+|---|---|---|---|---|
+| overlap 0 | A (1650 →) | **22**, cos_ref 0.94 | 232, 0.09 | 235, 0.02 |
+| | H (~240 →) | **18**, 0.97 | 230, 0.07 | 232, 0.08 |
+| | M (~228 →) | **18**, 0.97 | 242, 0.07 | **15**, 0.97 |
+| overlap 0.5 | A (3540 →) | **28**, 0.92 | 295, 0.20 | 282, 0.22 |
+| | H (~245 →) | 248, 0.67 | 235, 0.47 | 168, 0.74 |
+| | M (~230 →) | **82**, 0.83 | 255, 0.35 | **40**, 0.85 |
+
+(cos_ref = cosine of the first return presentation with the pattern's last trained response; all
+runs reach the criterion, 4/4.)
+
+- **A** (savings, ratio of means): pool 75× (ov 0) / 126× (ov 0.5), delete 7× / 12×. With the
+  pool A comes back with its old code (cos_ref 0.92–0.94); with delete it gets a new one.
+- **H and M** were learned in ~1 presentation the first time (~230 ticks, close to the floor of
+  ~210: the criterion needs the pattern's previous response, so the first presentation of a new
+  pattern can never count). Their savings vs first learning are therefore small by
+  construction. The meaningful comparison is pool vs delete on return: at overlap 0 the pool
+  recognizes them within the first presentation (18 ticks, cos_ref 0.97), delete needs a
+  second presentation (~235) and uses new neurons (cos_ref 0.07).
+- At overlap 0.5 H comes back with a partly preserved code (cos_ref 0.67 vs 0.47 with delete)
+  but not faster (248 vs 235 ticks).
+
+**Do old traces survive many new patterns?** Pool per phase (mean over seeds; traces counted
+from each pattern's unique inputs only):
+
+| | pool at the end of O | evicted in M / N / O | A's traces after H → after O | H's after I → after O | M's after N → after O |
+|---|---|---|---|---|---|
+| ov 0, pool 8192 | 8192 (full from M on) | 157 / 726 / 778 | 1281 → 686 | 601 → 696 | 690 → 784 |
+| ov 0, cap 2048 | 2048 (full from E on) | 806 / 772 / 784 | 135 → **0** (gone during I) | 614 → **0** (gone by M) | 693 → 792 |
+| ov 0.5, pool 8192 | 4057 (never full) | 0 / 0 / 0 | 493 → 492 | 118 → 135 | 188 → 237 |
+| ov 0.5, cap 2048 | 2048 (full from F on) | 243 / 262 / 264 | 357 → 22 | 114 → 134 | 196 → 250 |
+
+- With the default capacity, A's traces survive 11 new patterns (at overlap 0 the pool fills at
+  M and starts evicting the oldest, and A has lost ~46% of its traces by the return; that is
+  still enough for 22 ticks and cos_ref 0.94).
+- **Savings track trace survival exactly.** With cap 2048 the oldest traces are evicted first:
+  A's (and at overlap 0 H's) traces are gone, and those patterns relearn like delete (A 235 /
+  282 ticks, cos_ref 0.02 / 0.22). M's traces are still there and M comes back like with the
+  full pool (15 / 40 ticks, cos_ref 0.97 / 0.85). At overlap 0.5 H's traces outlive A's, and H
+  relearns at least as well as with the full pool.
+- During the return phase the pool reactivates many traces (ov 0: ~2400, ov 0.5: ~1000 vs
+  10–60 per learning phase).
+
+**Conclusion for v1:** the dormant pool gives savings for any pattern whose traces are still in
+the pool, however many patterns were learned in between; savings end when FIFO eviction
+removes the traces. Pool capacity, not time, limits how far back the network can relearn
+quickly. Delete never keeps the old code.

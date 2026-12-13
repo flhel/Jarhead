@@ -22,6 +22,7 @@ Verweise auf Experimente nennen den Abschnitt in `RESULTS.md`:
 | **[R7]** | „What keeps A alive under IDF“ |
 | **[R8]** | „v1 result, IDF fade criteria, input-only protection“ |
 | **[R9]** | „Ablation table (main512)“ |
+| **[R10]** | „Continual learning (protocol 2)“ |
 
 Ältere Messungen (Schritte 1–5b, vor `RESULTS.md`) stehen als Kommentar direkt im Code;
 dann ist die Datei angegeben.
@@ -173,7 +174,10 @@ nächsten Tick gute Chancen.
 ### Selektivitätsindex (SI) und bevorzugtes Muster
 Wie stark ein Neuron ein Muster den anderen vorzieht: (Antwort auf das Lieblingsmuster −
 mittlere Antwort auf die anderen) / (Summe der beiden). 1 = reagiert nur auf ein Muster,
-0 = auf alle gleich. SI > 0.5 gilt als „selektiv“. Gemessen in Fenstern von 5 Runden.
+0 = auf alle gleich. SI > 0.5 gilt als „selektiv“. Gemessen in Fenstern von 5 Runden; „die
+anderen“ sind nur Muster, die im Fenster auch gezeigt wurden (seit [R10] – vorher zählte z. B.
+B in Phase 1 mit Antwort 0 mit, was jeden SI aufblähte; dadurch waren die früheren Zahlen für
+freie Neuronen zu niedrig und für „B landet auf A’s Neuronen“ zu hoch).
 - **Im Code:** `src/experiment.c` – `close_window()` (`pref[]`, `si[]`).
 - **Warum:** Grundlage für „A’s Original-Team“ (`orig_a`) und für „freie Neuronen“.
 
@@ -337,8 +341,11 @@ Intern ein festes Array mit Listen pro Ziel- und Quell-Neuron (Verknüpfung per 
 ### Eviction (Verdrängen)
 Ist der Pool voll, wird die *älteste* Spur endgültig gelöscht, um Platz für eine neue zu
 machen.
-- **Einstellung:** `--pool_capacity` (4096).
+- **Einstellung:** `--pool_capacity` (4096; `main512`: 8192).
 - **Im Code:** `src/dormant_pool.c` – `pool_store()`.
+- **Beleg:** Im Dauer-Lern-Test mit Rückkehr entscheidet genau das über die Ersparnis: Muster,
+  deren Spuren noch im Pool liegen, kommen schnell und mit altem Code zurück; Muster, deren
+  Spuren verdrängt wurden (Pool auf 2048 verkleinert), lernen so langsam wie beim Löschen [R10].
 
 ### Gefestigt (consolidated) und relative Festigung (`cons_rel`, `cons_min`)
 Eine Synapse gilt als gefestigt, wenn ihr Rekordwert `w_peak` hoch genug ist. Nur gefestigte
@@ -424,7 +431,7 @@ volle Rekordgewicht – wie ein Arbeitsplatz, der für jemanden in Elternzeit fr
 Normalerweise zählen zum Schutzgewicht eines Neurons auch seine *rekurrenten* Leitungen
 (von anderen inneren Neuronen) und deren Spuren auf dem Dachboden. Mit diesem Schalter
 zählen nur Eingangs-Leitungen – also nur das, was das Neuron über ein Muster gelernt hat.
-- **Einstellung:** `--protect_in_only` (0 = alle Leitungen zählen).
+- **Einstellung:** `--protect_in_only` (1 = nur Eingangs-Leitungen; Standard, seit [R8] gezeigt hat, dass rekurrente Leitungen nur die Zahl „geschützter“ Neuronen aufblähen; 0 = alle Leitungen zählen).
 - **Im Code:** `src/dormant_pool.c` – `memory_maintenance()` (`dorm_w_in`), `src/main.c` – `protection_weight()`.
 - **Warum / Beleg:** Ohne rekurrente Leitungen stieg die Zahl ungeschützter Neuronen von ~80 auf ~189 [R7] – rekurrente Leitungen machen viele Neuronen „geschützt“, ohne dass sie ein Muster vergessen. Messung: [R8].
 
@@ -436,7 +443,8 @@ Gleichbedeutend mit „vergessende Neuronen“.
 Der Schutz wirkt so: Das *Senken* der Schwelle wird durch 1 + Schutzgewicht / protect_w
 geteilt. Ein Neuron mit viel vergessenem Gewicht senkt seine Schwelle also nur noch langsam
 und ist für neue Muster schwerer zu gewinnen.
-- **Einstellung:** `--protect_w` (0.5; 0 = Schutz aus).
+- **Einstellung:** `--protect_w` (0.5; 0 = Schutz aus; im Preset `main512` aus).
+- **Wann er zählt:** Der Schutz wurde im 256er-Netz entwickelt, als es keine freien Neuronen gab. In `main512` (mit freien Neuronen und lernbarem B) hat er keine messbare Wirkung [R9]; er kann erst wieder wichtig werden, wenn die Kapazität erschöpft ist (Dauer-Lern-Test, [R10]).
 - **Im Code:** `src/homeostasis.c` – `homeostasis_step()`; Auswahl des Schutzgewichts in `src/main.c` – `protection_weight()`.
 
 ### protect_floor (Schwellen-Untergrenze)
@@ -539,6 +547,27 @@ A-Präsentationen mindestens 80 % von A’s eigener Margin am Ende von Phase 1 e
 - **Einstellung:** `--crit_frac` (0.8), `--crit_run` (3), `--crit_check_ticks` (10).
 - **Im Code:** `src/experiment.c` – `find_criterion()`, `criterion()`.
 
+### Dauer-Lern-Test (continual learning, protocol 2)
+Nach dem A/B/A-Protokoll lernt das Netz nacheinander neue Muster E, F, G, … – je eines pro
+Phase. Wie ein Mensch, der nach und nach immer neue Namen lernen muss: Wann ist der Kopf
+„voll“, und vergisst er dabei die alten? Jede Phase beginnt und endet mit dem nie gelernten
+Kontrollmuster Z; am Ende werden alle älteren Muster (A, B, E, …) eingefroren getestet.
+- **Einstellung:** `--protocol=2`, `--cl_new` (11 neue Muster), `--cl_cycles` (20 Runden je Phase), `--cl_schedule` (0 = nur das neue Muster + C, D; 1 = alle gelernten + das neue, als Vergleich: dann werden alte Muster wiederholt, und man sieht nur noch Verdrängung durch Platzmangel, nicht Vergessen durch Nichtgebrauch).
+- **Messgrößen pro Phase:** freie Neuronen am Anfang (`n_free`), ob und wie schnell das neue Muster gelernt wird (`t_new`, `own_new`), wo es landet (`land_free`, `land_a`, `land_b`, `land_cd`, `land_new` = Neuronen früherer neuer Muster), Z’s Margin (`z`), und wie viele ältere Muster noch erkennbar sind (Margin über Z’s: `old_ok` von `old_n`, einzeln `m_A`, `m_B`, …).
+- **Im Code:** `src/experiment.c` – `cl_build()`, `cl_assign()`, `cl_landing()`, `experiment_print_continual()`; Struktur `ClPhase` in `src/experiment.h`; `scripts/cl_run.sh`, `scripts/cl_agg.awk`.
+- **Pool pro Phase (`CLP`-Zeilen):** Am Anfang jeder Phase wird der Pool „fotografiert“ (`ClPool`, gefüllt in `src/main.c` – `pool_snapshot()`). Pro Phase: Spuren am Ende (`pool`), in der Phase schlafen gelegt / verdrängt / gelöscht / zurückgeholt (`dormant`, `evicted`, `deleted`, `react`), Alter der ältesten Spur in Ticks (`oldest`) und die Spuren aus den *eigenen* Eingängen jedes zurückkehrenden Musters (`tr_A`, `tr_H`, …; gemeinsame Eingänge zählen nicht). So sieht man, ob alte Spuren viele neue Muster überleben. Im Code: `print_cl_pool()`.
+- **Beleg:** [R10].
+
+### Rückkehr-Phase (return phase, `cl_return`)
+Nach dem letzten neuen Muster kommt eine Extra-Phase, in der ältere Muster wieder gezeigt
+werden (gemischt mit C, D). Wie ein Wiedersehen mit Leuten, deren Namen man längst „vergessen“
+hat: Fällt der Name schneller wieder ein als beim ersten Kennenlernen?
+- **Einstellung:** `--cl_return` (leer = keine Rückkehr-Phase; z. B. `AHM`; erlaubt: A, B und die neuen Muster E …, höchstens 8; C, D sind ohnehin dabei).
+- **Messgrößen (`RET`-Zeilen):** Ticks bis zum Kriterium beim ersten Lernen (`t_first`; A: Phase 1, neue Muster: ihre eigene Phase) und bei der Rückkehr (`t_ret`), die eingefrorene Test-Margin kurz vorher und Z’s Margin (`probe`, `z`: war das Muster wirklich vergessen?), die Margin der ersten Rückkehr-Präsentation (`m1`), und `cos1` / `cos10` = cos_ref der ersten / Mittel der ersten 10 Rückkehr-Präsentationen gegen die letzte trainierte Antwort vor dem Weglassen (1 = dieselben Neuronen wie früher).
+- **Achtung:** Neue Muster lernt das trainierte Netz beim ersten Mal schon in ~1 Präsentation (~230 Ticks; weniger als ~210 geht beim ersten Lernen gar nicht, weil das Kriterium die vorige Antwort braucht). Für sie ist darum Pool gegen Löschen bei der Rückkehr der sinnvolle Vergleich, nicht „erstes Lernen gegen Rückkehr“.
+- **Im Code:** `src/experiment.c` – `experiment_parse_return()`, `cl_build()` (Rückkehr-Teil), `evaluate()` (cos_ref gegen `ret_ref`), `print_cl_return()`; `scripts/cl_ret_agg.awk`.
+- **Warum / Beleg:** Prüft die Ersparnis über viele dazwischen gelernte Muster hinweg. Mit Pool kommen A, H und M bei Überlappung 0 in ~20 Ticks und mit altem Code zurück (cos_ref ~0.95), mit Löschen in ~235 Ticks mit neuen Neuronen (~0.07) [R10].
+
 ### Ablenker (distractors C, D)
 Die Muster C und D sind in allen drei Phasen dabei. So kann man jederzeit prüfen, ob das Netz
 A (oder B) von anderen Mustern unterscheidet, und das Netz hat immer etwas zu tun.
@@ -560,8 +589,8 @@ einer Skala vergleichen, auf der die gemeinsamen Eingänge die Antwort nicht dom
 - **Im Code:** `src/experiment.c` – `evaluate_ctrl()` (Arten `CTRL_AU`, `CTRL_FU`), `make_patterns()`; RESULT-Felder `uniq_a`, `uniq_f`.
 - **Warum / Beleg:** Prüft, ob IDF A nur auf einer anderen Skala misst oder A wirklich besser behält [R8].
 
-### Neues Muster F (novel probe)
-Ein fünftes Muster, das das Netz **nie** lernt. Es wird nur zweimal eingefroren gezeigt: am
+### Neues Muster F / Z (novel probe)
+Ein Muster, das das Netz **nie** lernt (in [R6]–[R8] „F“ genannt, seit dem Dauer-Lern-Test „Z“, weil F dort ein normales neues Muster ist). Es wird nur zweimal eingefroren gezeigt: am
 Anfang von Phase 2 und direkt vor A’s Test. Seine Margin (Antwort am Ende gegen Antwort am
 Anfang, minus Ähnlichkeit zu C und D) zeigt, wie „wiedererkannt“ ein Muster aussieht, das gar
 nicht gelernt wurde – das ist die Messlatte für „vergessen“. Wie ein Vergleichsfoto eines
@@ -601,7 +630,7 @@ Eine benannte Sammlung von Einstellungen: 512 innere Neuronen bei gleichem Budge
 automatische Zielrate (0.015), dazu passend skalierte Werte pro Neuron (`max_out` 320,
 `p_recurrent` 0.025, `pool_capacity` 8192, `sprout_rate` 0.4). So bleiben freie Neuronen für
 neue Muster übrig. Ausdrücklich angegebene Parameter überschreiben das Preset.
-- **Einstellung:** `--preset=main512` (Standard: `default`).
+- **Einstellung:** `--preset=main512` (Standard: `default`). In `main512` ist der Schutz aus (`protect_w` 0, `protect_floor` 0), weil er dort keine messbare Wirkung hat [R9].
 - **Im Code:** `src/config.c` – `PRESET_MAIN512`, `apply_preset()`.
 - **Beleg:** [R4] „Capacity“, [R5].
 

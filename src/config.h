@@ -103,7 +103,7 @@
                                          "w_peak ramped by ticks since last use")        \
     X(u32,   protect_ltp,     0,         "1 = input LTP onto a forgetting neuron is "     \
                                          "divided by the same factor (learning.h)")      \
-    X(u32,   protect_in_only, 0,         "1 = only input synapses (and input traces) "   \
+    X(u32,   protect_in_only, 1,         "1 = only input synapses (and input traces) "   \
                                          "count toward the protection weight")           \
     X(float, protect_floor,   0.9f,      "neurons with protection weight may not lower "  \
                                          "their threshold below this * their threshold " \
@@ -171,7 +171,8 @@
                                          "shows A with all plasticity frozen (a test)") \
     /* --- step 6: A/B/A savings protocol (experiment.h) --- */                          \
     X(u32,   protocol,        0,         "0 = patterns interleaved (+ optional withhold), "\
-                                         "1 = A/B/A with distractors C, D")            \
+                                         "1 = A/B/A with distractors C, D, 2 = A/B/A then "\
+                                         "continual learning (cl_*)")                    \
     X(u32,   p1_presentations, 80,       "A/B/A phase 1: A, C, D")                         \
     X(u32,   p2_presentations, 80,       "A/B/A phase 2: B, C, D (A absent; ends with probe)")\
     X(u32,   p3_presentations, 100,      "A/B/A phase 3: A, B, C, D")                      \
@@ -184,7 +185,17 @@
                                          "at the end of phase 1 (self-calibrating) ...")\
     X(u32,   crit_check_ticks, 10,       "margin checked every this many ticks within "  \
                                          "an A presentation (ticks-to-criterion)")       \
-    X(u32,   crit_run,        3,         "... on this many consecutive A presentations")
+    X(u32,   crit_run,        3,         "... on this many consecutive A presentations")   \
+    /* --- continual learning (protocol 2, experiment.h) --- */                          \
+    X(u32,   cl_new,          11,        "protocol 2: new patterns E, F, ... introduced "  \
+                                         "one per phase after A/B/A")                    \
+    X(u32,   cl_cycles,       20,        "protocol 2: cycles per phase (each shows every "  \
+                                         "allowed pattern once)")                        \
+    X(u32,   cl_schedule,     0,         "protocol 2: 0 = new pattern + C, D (older ones "  \
+                                         "only as frozen probes), 1 = all learned + new")\
+    X(str,   cl_return,       "",        "protocol 2: older patterns brought back after "  \
+                                         "the last new one, as letters, e.g. AHM (with "  \
+                                         "C, D); empty = no return phase")
 
 /* C types behind the type names used in the list above. */
 typedef uint32_t    cfg_u32;
