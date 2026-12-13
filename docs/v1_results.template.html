@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarhead v1 results</title>
+<!--
+  Template for docs/v1_results.html. Do not open this file directly: run
+  scripts/make_viz.sh, which replaces the DATA marker below with the result
+  lines (RESULTS.md [R9], [R10]) and writes the self-contained page.
+-->
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+    --pool: #257de0; --delete: #f47230; --cap: #00b894;
+    --prot-off: #6a4ce2; --prot-on: #ee7fac;
+    --heat0: #efefef; --heat1: #b6d5f8; --heat2: #6aabf1; --heat3: #2370cd; --heat4: #0f4a96;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919;
+      --ink: #efefef; --ink2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+      --pool: #338ced; --delete: #e76624; --cap: #00a888;
+      --prot-off: #9887ef; --prot-on: #e24d8b;
+      --heat0: #2a2a2a; --heat1: #1757ac; --heat2: #2370cd; --heat3: #338ced; --heat4: #84b9f3;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --pool: #338ced; --delete: #e76624; --cap: #00a888;
+    --prot-off: #9887ef; --prot-on: #e24d8b;
+    --heat0: #2a2a2a; --heat1: #1757ac; --heat2: #2370cd; --heat3: #338ced; --heat4: #84b9f3;
+  }
+  html, body { margin: 0; }
+  .viz-root {
+    background: var(--page); color: var(--ink); min-height: 100vh;
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; color: var(--ink2); }
+  p { margin: 6px 0; max-width: 78ch; }
+  .sub { color: var(--ink2); }
+  code { font-size: 12.5px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--ring); border-radius: 12px;
+    padding: 20px; margin: 20px 0;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 28px; margin-top: 12px; }
+  .grid-wide { display: grid; grid-template-columns: 2fr 1fr; gap: 20px 28px; margin-top: 12px; }
+  @media (max-width: 760px) { .grid2, .grid-wide { grid-template-columns: 1fr; } }
+  .chart { width: 100%; }
+  .chart svg { display: block; overflow: visible; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; color: var(--ink2); font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key-rect { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .key-line { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--ink2); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; margin: 2px 0; }
+  .tile .note { color: var(--ink2); font-size: 12.5px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--ink2); font-size: 13px; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 3px 10px; border-bottom: 1px solid var(--grid); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink2); font-weight: 600; }
+  .tick { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .vlabel { fill: var(--ink); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .note-txt { fill: var(--ink2); font-size: 11.5px; font-style: italic; }
+  .mark { cursor: default; outline: none; }
+  .mark:hover, .mark:focus-visible { filter: brightness(1.15); }
+  .mark:focus-visible { stroke: var(--ink); stroke-width: 1.5px; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--ring);
+    border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    max-width: 300px;
+  }
+  #tip .t-head { color: var(--ink2); margin-bottom: 4px; }
+  #tip .t-row { display: flex; align-items: center; gap: 8px; }
+  #tip .t-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #tip .t-name { color: var(--ink2); }
+  footer { color: var(--ink2); font-size: 12.5px; margin-top: 24px; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <h1>Jarhead v1 results</h1>
+  <p class="sub">Spiking network with an energy budget, Hebbian learning, homeostasis and a dormant pool
+    for forgotten connections. Research question: does the dormant pool make the network relearn old
+    patterns faster than it learned them the first time ("savings")? Details and commands:
+    <code>RESULTS.md</code> sections [R9] and [R10].</p>
+
+  <div class="summary">
+    <div class="tile"><div class="label">A relearned after 11 new patterns, overlap 0</div>
+      <div class="value" id="tile-a"></div><div class="note">ticks to criterion on return, pool vs delete</div></div>
+    <div class="tile"><div class="label">Same neurons as before (cos_ref), overlap 0</div>
+      <div class="value" id="tile-cos"></div><div class="note">first return presentation of A, pool vs delete</div></div>
+    <div class="tile"><div class="label">Capacity with rehearsal</div>
+      <div class="value">≈ 6–8 patterns</div><div class="note">then no new pattern is learned (schedule 1)</div></div>
+  </div>
+
+  <!-- 1 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>1 · Returning after many new patterns</h2>
+    <p class="sub">After 11 new patterns (E…O) were learned one at a time without rehearsal, A, H and M
+      are shown again. All three had faded before (probe margin below the never-learned control pattern).
+      Lower ticks = faster relearning; cos_ref = 1 means the same neurons as before. Mean of 4 seeds,
+      IDF on. "cap 2048" = pool shrunk from 8192 to 2048 traces so that old traces get evicted.</p>
+    <div class="legend" id="legend-mem"></div>
+    <div class="grid2">
+      <div><h3>Ticks to criterion on return · overlap 0</h3><div class="chart" id="ret-t-0"></div></div>
+      <div><h3>Ticks to criterion on return · overlap 0.5</h3><div class="chart" id="ret-t-05"></div></div>
+      <div><h3>cos_ref, first return presentation · overlap 0</h3><div class="chart" id="ret-c-0"></div></div>
+      <div><h3>cos_ref, first return presentation · overlap 0.5</h3><div class="chart" id="ret-c-05"></div></div>
+    </div>
+    <p class="sub">First learning took A ~1650 (overlap 0) / ~3540 ticks (overlap 0.5), but H and M only
+      ~230: the trained network learns a new pattern in about one presentation, and the criterion cannot
+      be met before the second (≥ 210 ticks). For H and M, compare pool against delete, not first
+      learning against return.</p>
+    <details><summary>Table view</summary><div id="tbl-ret"></div></details>
+  </section>
+
+  <!-- 2 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>2 · A's traces in the pool, and A's savings</h2>
+    <p class="sub">Dormant traces from A's own inputs (shared inputs not counted) at the end of every
+      phase, and A's savings on return (first-learning ticks / return ticks, mean of per-seed ratios).
+      The pool evicts the oldest trace first when it is full. Savings survive exactly as long as
+      A's traces do.</p>
+    <div class="legend" id="legend-mem2"></div>
+    <div class="grid-wide">
+      <div><h3>A's traces at the end of each phase · overlap 0</h3><div class="chart" id="tr-0"></div></div>
+      <div><h3>A's savings · overlap 0</h3><div class="chart" id="sav-0"></div></div>
+      <div><h3>A's traces at the end of each phase · overlap 0.5</h3><div class="chart" id="tr-05"></div></div>
+      <div><h3>A's savings · overlap 0.5</h3><div class="chart" id="sav-05"></div></div>
+    </div>
+    <p class="sub">R = the return phase, where the traces are reactivated (moved back into active
+      synapses), so the count drops. Delete keeps no traces (0 throughout).</p>
+    <details><summary>Table view</summary><div id="tbl-tr"></div></details>
+  </section>
+
+  <!-- 3 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>3 · Ablation: one mechanism off at a time (A/B/A)</h2>
+    <p class="sub">Main configuration (main512, phase 2 at 2×, pool, no IDF), 8 seeds. Savings = ticks
+      to criterion for A in phase 1 / phase 3 (log scale; 1 = no savings). A savings value only counts if
+      A was learned and then really forgotten; otherwise the row says why. The orange row deletes
+      forgotten synapses instead of keeping them in the pool.</p>
+    <div class="grid2">
+      <div><h3>Savings vs C, D · overlap 0</h3><div class="chart" id="abl-s-0"></div></div>
+      <div><h3>Savings vs C, D · overlap 0.5</h3><div class="chart" id="abl-s-05"></div></div>
+      <div><h3>cos_ref (mean of first 10 return presentations) · overlap 0</h3><div class="chart" id="abl-c-0"></div></div>
+      <div><h3>cos_ref (mean of first 10 return presentations) · overlap 0.5</h3><div class="chart" id="abl-c-05"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="tbl-abl"></div></details>
+  </section>
+
+  <!-- 4 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>4 · Capacity with rehearsal (schedule 1)</h2>
+    <p class="sub">Each phase shows every pattern learned so far plus the new one. Top: in how many of
+      4 runs the new pattern reached the criterion. Bottom: mean probe margin of the older patterns at
+      the end of the phase (higher = still clearly recognizable). Protection = <code>--protect_w=0.5
+      --protect_floor=0.9</code>.</p>
+    <h3 style="margin-top:12px">Runs in which the new pattern was learned (of 4)</h3>
+    <div class="chart" id="cap-heat"></div>
+    <div class="legend" id="legend-heat"></div>
+    <div class="legend" id="legend-prot"></div>
+    <div class="grid2">
+      <div><h3>Mean margin of older patterns · overlap 0</h3><div class="chart" id="cap-m-0"></div></div>
+      <div><h3>Mean margin of older patterns · overlap 0.5, IDF</h3><div class="chart" id="cap-m-05"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="tbl-cap"></div></details>
+  </section>
+
+  <footer>Built by <code>scripts/make_viz.sh</code> from <code>results/return/all.txt</code>,
+    <code>results/continual/s1_all.txt</code> and <code>results/ablation/ablation.txt</code>.</footer>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<!--@DATA@-->
+
+<script>
+"use strict";
+/* ---- data -------------------------------------------------------------- */
+/* Each data block holds lines "TAG,key=value,key=value,..." (scripts/make_viz.sh). */
+function parse(id) {
+  const node = document.getElementById(id);
+  if (!node) return [];
+  return node.textContent.trim().split("\n").filter(Boolean).map(line => {
+    const o = {};
+    for (const kv of line.split(",").slice(1)) {
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i), v = kv.slice(i + 1);
+      o[k] = v !== "" && !isNaN(+v) ? +v : v;
+    }
+    return o;
+  });
+}
+const RET = parse("data-ret"), CLP = parse("data-clp"), CL1 = parse("data-cl1"), ABL = parse("data-abl");
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN;
+const sd = a => { const m = mean(a); return a.length ? Math.sqrt(mean(a.map(x => (x - m) ** 2))) : NaN; };
+const fmt = (x, d = 2) => Number.isFinite(x) ? x.toFixed(d) : "–";
+const fmt0 = x => Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "–";
+
+const MEM = [
+  { key: "pool", name: "pool", color: "--pool" },
+  { key: "delete", name: "delete", color: "--delete" },
+  { key: "cap2048", name: "pool, cap 2048", color: "--cap" },
+];
+const OV = [{ key: "0", name: "overlap 0", id: "0" }, { key: "0.5", name: "overlap 0.5", id: "05" }];
+const PATS = ["A", "H", "M"];
+
+/* ---- drawing helpers --------------------------------------------------- */
+const NS = "http://www.w3.org/2000/svg";
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function text(parent, x, y, s, cls, anchor = "start", dy = "0.35em") {
+  const t = el("text", { x, y, class: cls, "text-anchor": anchor, dy }, parent);
+  t.textContent = s; // labels are data: always textContent, never innerHTML
+  return t;
+}
+/* Bar path: 4px rounded data end, square at the baseline. dir: "up" or "right". */
+function barPath(x, y, w, h, dir) {
+  const r = Math.min(4, dir === "up" ? w / 2 : h / 2, dir === "up" ? h : w);
+  if (r <= 0 || w <= 0 || h <= 0) return `M${x},${y}h${Math.max(w, 0)}v${Math.max(h, 0)}h${-Math.max(w, 0)}Z`;
+  if (dir === "up")
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+
+/* One tooltip for the page. rows: [{value, name, color, line}] */
+const tip = document.getElementById("tip");
+function showTip(evt, head, rows, anchorEl) {
+  tip.replaceChildren();
+  const h = document.createElement("div"); h.className = "t-head"; h.textContent = head; tip.appendChild(h);
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "t-row";
+    if (r.color) {
+      const k = document.createElement("span"); k.className = "key-line"; k.style.background = r.color; row.appendChild(k);
+    }
+    const v = document.createElement("span"); v.className = "t-val"; v.textContent = r.value; row.appendChild(v);
+    if (r.name) { const n = document.createElement("span"); n.className = "t-name"; n.textContent = r.name; row.appendChild(n); }
+    tip.appendChild(row);
+  }
+  tip.style.display = "block";
+  let x, y;
+  if (evt && evt.clientX !== undefined && evt.type !== "focus") { x = evt.clientX; y = evt.clientY; }
+  else { const b = anchorEl.getBoundingClientRect(); x = b.right; y = b.top; }
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - tw - 8, x + 14) + "px";
+  tip.style.top = Math.max(8, Math.min(window.innerHeight - th - 8, y - th - 10)) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function hoverable(node, head, rows) {
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("class", (node.getAttribute("class") || "") + " mark");
+  node.setAttribute("aria-label", head + ": " + rows.map(r => (r.name ? r.name + " " : "") + r.value).join(", "));
+  const show = e => showTip(e, head, rows, node);
+  node.addEventListener("pointermove", show);
+  node.addEventListener("focus", show);
+  node.addEventListener("pointerleave", hideTip);
+  node.addEventListener("blur", hideTip);
+}
+function legend(id, items, kind) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  for (const it of items) {
+    const s = document.createElement("span");
+    const k = document.createElement("span");
+    k.className = kind === "line" ? "key-line" : "key-rect";
+    k.style.background = css(it.color);
+    const t = document.createElement("span"); t.textContent = it.name;
+    s.append(k, t); box.appendChild(s);
+  }
+}
+function table(id, head, rows) {
+  const t = document.createElement("table");
+  const tr = document.createElement("tr");
+  for (const h of head) { const th = document.createElement("th"); th.textContent = h; tr.appendChild(th); }
+  t.appendChild(tr);
+  for (const r of rows) {
+    const tr2 = document.createElement("tr");
+    for (const c of r) { const td = document.createElement("td"); td.textContent = c; tr2.appendChild(td); }
+    t.appendChild(tr2);
+  }
+  document.getElementById(id).replaceChildren(t);
+}
+function svgFor(id, height) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  const w = Math.max(240, box.clientWidth);
+  const svg = el("svg", { width: w, height, role: "img" }, box);
+  return { svg, w };
+}
+
+/* Grouped columns. groups: names on x; series: [{name, color}];
+ * get(g, s) -> {v, tip: [rows]}; ref: {y, label} dashed reference line. */
+function columns(id, { groups, series, get, yMax, yTicks, yFmt, ref, height = 220 }) {
+  const { svg, w } = svgFor(id, height);
+  const m = { l: 40, r: ref ? 92 : 8, t: 10, b: 26 };
+  const pw = w - m.l - m.r, ph = height - m.t - m.b;
+  const y = v => m.t + ph - (Math.min(v, yMax) / yMax) * ph;
+  for (const t of yTicks) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(t), y2: y(t), stroke: css(t === 0 ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, m.l - 6, y(t), yFmt(t), "tick", "end");
+  }
+  const band = pw / groups.length, gap = 2;
+  const bw = Math.min(24, (band * 0.7 - gap * (series.length - 1)) / series.length);
+  const total = bw * series.length + gap * (series.length - 1);
+  groups.forEach((g, gi) => {
+    const x0 = m.l + gi * band + (band - total) / 2;
+    series.forEach((s, si) => {
+      const d = get(g, s);
+      if (!d || !Number.isFinite(d.v)) return;
+      const x = x0 + si * (bw + gap), top = y(d.v);
+      const p = el("path", { d: barPath(x, top, bw, m.t + ph - top, "up"), fill: css(s.color) }, svg);
+      // invisible, larger hit target than the painted bar
+      const hit = el("rect", { x: x - gap / 2, y: m.t, width: bw + gap, height: ph, fill: "transparent" }, svg);
+      hoverable(hit, `${g} · ${s.name}`, d.tip);
+      hit.addEventListener("pointerenter", () => p.style.filter = "brightness(1.15)");
+      hit.addEventListener("pointerleave", () => p.style.filter = "");
+    });
+    text(svg, m.l + gi * band + band / 2, height - 10, g, "tick", "middle");
+  });
+  if (ref) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(ref.y), y2: y(ref.y), stroke: css("--ink2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    text(svg, m.l + pw + 6, y(ref.y) - 7, ref.label[0], "tick");
+    text(svg, m.l + pw + 6, y(ref.y) + 7, ref.label[1], "tick");
+  }
+}
+
+/* Horizontal bars, one per row. rows: [{label, v, color, note, tip}]; log scale optional. */
+function hbars(id, { rows, domain, ticks, tickFmt, valFmt, log = false, labelW = 120, rowH = 30 }) {
+  const height = rows.length * rowH + 28;
+  const { svg, w } = svgFor(id, height);
+  const m = { l: labelW, r: 44, t: 4, b: 22 };
+  const pw = w - m.l - m.r;
+  const sx = log ? v => (Math.log10(v) - Math.log10(domain[0])) / (Math.log10(domain[1]) - Math.log10(domain[0]))
+                 : v => (v - domain[0]) / (domain[1] - domain[0]);
+  const x = v => m.l + Math.max(0, Math.min(1, sx(v))) * pw;
+  const yb = m.t + rows.length * rowH;
+  for (const t of ticks) {
+    el("line", { x1: x(t), x2: x(t), y1: m.t, y2: yb, stroke: css(t === domain[0] ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, x(t), yb + 12, tickFmt(t), "tick", "middle");
+  }
+  rows.forEach((r, i) => {
+    const cy = m.t + i * rowH + rowH / 2;
+    text(svg, m.l - 8, cy, r.label, "tick", "end");
+    if (Number.isFinite(r.v)) {
+      const bh = Math.min(18, rowH - 8), x1 = x(r.v);
+      el("path", { d: barPath(m.l, cy - bh / 2, Math.max(x1 - m.l, 1), bh, "right"), fill: css(r.color) }, svg);
+      text(svg, x1 + 6, cy, valFmt(r.v), "vlabel");
+    } else if (r.note) {
+      text(svg, m.l + 6, cy, r.note, "note-txt");
+    }
+    const hit = el("rect", { x: 0, y: cy - rowH / 2, width: w, height: rowH, fill: "transparent" }, svg);
+    hoverable(hit, r.label, r.tip);
+  });
+}
+
+/* Line chart with a crosshair that snaps to the nearest x. series: [{name, color, values}] */
+function lines(id, { xs, series, yMax, yTicks, yFmt, height = 210, tipRows }) {
+  const { svg, w } = svgFor(id, height);
+  const m = { l: 44, r: 10, t: 10, b: 24 };
+  const pw = w - m.l - m.r, ph = height - m.t - m.b;
+  const x = i => m.l + (xs.length === 1 ? pw / 2 : (i / (xs.length - 1)) * pw);
+  const y = v => m.t + ph - (v / yMax) * ph;
+  for (const t of yTicks) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(t), y2: y(t), stroke: css(t === 0 ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, m.l - 6, y(t), yFmt(t), "tick", "end");
+  }
+  xs.forEach((s, i) => text(svg, x(i), height - 10, s, "tick", "middle"));
+  for (const s of series) {
+    const pts = s.values.map((v, i) => Number.isFinite(v) ? [x(i), y(v)] : null).filter(Boolean);
+    el("polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", stroke: css(s.color),
+      "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    for (const p of pts) el("circle", { cx: p[0], cy: p[1], r: 4, fill: css(s.color), stroke: css("--surface"), "stroke-width": 2 }, svg);
+  }
+  const hair = el("line", { y1: m.t, y2: m.t + ph, stroke: css("--ink2"), "stroke-width": 1, visibility: "hidden" }, svg);
+  const overlay = el("rect", { x: m.l - 10, y: m.t, width: pw + 20, height: ph, fill: "transparent", tabindex: 0,
+    "aria-label": "Use left and right arrow keys to read values" }, svg);
+  overlay.setAttribute("class", "mark");
+  let cur = 0;
+  const show = (i, evt) => {
+    cur = i;
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
+    showTip(evt, xs[i], tipRows(i), overlay);
+  };
+  overlay.addEventListener("pointermove", e => {
+    const b = svg.getBoundingClientRect();
+    const px = e.clientX - b.left;
+    const i = Math.max(0, Math.min(xs.length - 1, Math.round((px - m.l) / pw * (xs.length - 1))));
+    show(i, e);
+  });
+  overlay.addEventListener("focus", () => show(cur, null));
+  overlay.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { show(Math.min(xs.length - 1, cur + 1), null); e.preventDefault(); }
+    if (e.key === "ArrowLeft") { show(Math.max(0, cur - 1), null); e.preventDefault(); }
+  });
+  const off = () => { hideTip(); hair.setAttribute("visibility", "hidden"); };
+  overlay.addEventListener("pointerleave", off);
+  overlay.addEventListener("blur", off);
+}
+
+/* Heat grid: rows x cols, value 0..4 -> --heat0..4. */
+function heat(id, { rows, cols, get }) {
+  const rowH = 26, labelW = 170;
+  const height = rows.length * rowH + 24;
+  const { svg, w } = svgFor(id, height);
+  const cw = (w - labelW) / cols.length;
+  rows.forEach((r, ri) => {
+    const y = ri * rowH;
+    text(svg, labelW - 10, y + rowH / 2, r.name, "tick", "end");
+    cols.forEach((c, ci) => {
+      const d = get(r, ci);
+      const cell = el("rect", { x: labelW + ci * cw + 1, y: y + 1, width: cw - 2, height: rowH - 2, rx: 4,
+        fill: css("--heat" + d.v) }, svg);
+      hoverable(cell, `${r.name} · new pattern ${c}`, [{ value: `${d.v} of ${d.n}`, name: "runs learned" },
+        { value: d.t, name: "mean ticks (learned runs)" }]);
+    });
+  });
+  cols.forEach((c, ci) => text(svg, labelW + ci * cw + cw / 2, rows.length * rowH + 12, c, "tick", "middle"));
+}
+
+/* ---- section 1 + 2: return phase ---------------------------------------- */
+function retCell(ov, mem, pat) {
+  return RET.filter(r => r.label === `ov${ov}_${mem}` && r.pat === pat);
+}
+function renderReturn() {
+  legend("legend-mem", MEM, "rect");
+  legend("legend-mem2", MEM, "line");
+  const tblRows = [];
+  for (const ov of OV) {
+    const get = key => (g, s) => {
+      const rs = retCell(ov.key, s.key, g);
+      const reached = rs.filter(r => r.t_ret > 0);
+      const v = key === "t" ? mean(reached.map(r => r.t_ret)) : mean(rs.map(r => r.cos1));
+      const tipRows = key === "t"
+        ? [{ value: fmt0(v) + " ticks", name: "return, mean" },
+           { value: reached.map(r => r.t_ret).join(", "), name: "per seed" },
+           { value: fmt0(mean(rs.map(r => r.t_first))) + " ticks", name: "first learning" },
+           { value: `${reached.length} of ${rs.length}`, name: "runs reached" }]
+        : [{ value: fmt(v), name: "cos_ref, mean" },
+           { value: rs.map(r => fmt(r.cos1)).join(", "), name: "per seed" },
+           { value: fmt(mean(rs.map(r => r.cos10))), name: "mean of first 10" }];
+      return { v, tip: tipRows };
+    };
+    columns(`ret-t-${ov.id}`, { groups: PATS, series: MEM, get: get("t"), yMax: 300, yTicks: [0, 100, 200, 300],
+      yFmt: String, ref: { y: 200, label: ["1 presentation", "(200 ticks)"] } });
+    columns(`ret-c-${ov.id}`, { groups: PATS, series: MEM, get: get("c"), yMax: 1, yTicks: [0, 0.25, 0.5, 0.75, 1],
+      yFmt: t => t.toFixed(2) });
+    for (const p of PATS) for (const s of MEM) {
+      const rs = retCell(ov.key, s.key, p);
+      const reached = rs.filter(r => r.t_ret > 0);
+      tblRows.push([ov.name, p, s.name, fmt0(mean(rs.map(r => r.t_first))), fmt0(mean(reached.map(r => r.t_ret))),
+        `${reached.length}/${rs.length}`, fmt(mean(rs.map(r => r.probe))), fmt(mean(rs.map(r => r.z))),
+        fmt(mean(rs.map(r => r.cos1))), fmt(mean(rs.map(r => r.cos10)))]);
+    }
+  }
+  table("tbl-ret", ["", "pattern", "memory", "first learning (ticks)", "return (ticks)", "reached",
+    "probe margin before", "Z margin", "cos_ref first", "cos_ref mean 10"], tblRows);
+
+  // section 2: A's traces per phase, A's savings
+  const trRows = [];
+  for (const ov of OV) {
+    const names = [...new Set(CLP.filter(r => r.label === `ov${ov.key}_pool`).sort((a, b) => a.phase - b.phase).map(r => r.name))];
+    const perPhase = (mem, field) => names.map((_, i) =>
+      mean(CLP.filter(r => r.label === `ov${ov.key}_${mem}` && r.phase === i).map(r => r[field])));
+    const series = MEM.map(s => ({ ...s, values: perPhase(s.key, "tr_A") }));
+    const pool = Object.fromEntries(MEM.map(s => [s.key, perPhase(s.key, "pool")]));
+    const ev = Object.fromEntries(MEM.map(s => [s.key, perPhase(s.key, "evicted")]));
+    const top = Math.max(...series.flatMap(s => s.values));
+    const step = top > 1000 ? 500 : 200;
+    const yMax = Math.ceil(top / step) * step;
+    const yTicks = []; for (let t = 0; t <= yMax; t += step) yTicks.push(t);
+    lines(`tr-${ov.id}`, { xs: names, series, yMax, yTicks, yFmt: t => t.toLocaleString("en-US"),
+      tipRows: i => series.map(s => ({ value: fmt0(s.values[i]), name: `${s.name} (pool ${fmt0(pool[s.key][i])}, evicted ${fmt0(ev[s.key][i])})`,
+        color: css(s.color) })) });
+    const savRows = MEM.map(s => {
+      const rs = retCell(ov.key, s.key, "A").filter(r => r.t_ret > 0 && r.t_first > 0);
+      const sv = rs.map(r => r.t_first / r.t_ret);
+      return { label: s.name, v: mean(sv), color: s.color,
+        tip: [{ value: fmt(mean(sv), 0) + "×", name: "savings, mean" }, { value: sv.map(x => x.toFixed(0)).join(", "), name: "per seed" }] };
+    });
+    const sMax = Math.ceil(Math.max(...savRows.map(r => r.v)) / 50) * 50;
+    const sTicks = []; for (let t = 0; t <= sMax; t += 50) sTicks.push(t);
+    hbars(`sav-${ov.id}`, { rows: savRows, domain: [0, sMax], ticks: sTicks, tickFmt: String,
+      valFmt: v => v.toFixed(0) + "×", labelW: 92, rowH: 40 });
+    names.forEach((n, i) => trRows.push([ov.name, n, ...MEM.flatMap(s => [fmt0(series.find(x => x.key === s.key).values[i]), fmt0(pool[s.key][i])])]));
+    savRows.forEach(r => trRows.push([ov.name, "A's savings", r.label, fmt(r.v, 1) + "×", "", "", "", ""]));
+  }
+  table("tbl-tr", ["", "phase", "pool: A traces", "pool size", "delete: A traces", "pool size", "cap 2048: A traces", "pool size"], trRows);
+  const a0 = m => mean(retCell("0", m, "A").filter(r => r.t_ret > 0).map(r => r.t_ret));
+  const c0 = m => mean(retCell("0", m, "A").map(r => r.cos1));
+  document.getElementById("tile-a").textContent = `${fmt0(a0("pool"))} vs ${fmt0(a0("delete"))} ticks`;
+  document.getElementById("tile-cos").textContent = `${fmt(c0("pool"))} vs ${fmt(c0("delete"))}`;
+}
+
+/* ---- section 3: ablation ------------------------------------------------ */
+const ABL_ROWS = [
+  ["full", "full"], ["no_budget", "no energy budget"], ["no_homeostasis", "no homeostasis"],
+  ["no_pool", "no pool (delete)"], ["no_shadow", "no shadow trigger"], ["no_protection", "no protection"],
+  ["plus_idf", "plus IDF"],
+];
+function ablStats(ov, key) {
+  const rs = ABL.filter(r => r.label === `ov${ov}_${key}`);
+  const sv = rs.filter(r => r.t1_d > 0 && r.t3_d > 0).map(r => r.t1_d / r.t3_d);
+  const withN = rs.filter(r => r.novel_d > -1.5);
+  return { n: rs.length, sv, rch: rs.filter(r => r.t3_d > 0).length, hasN: withN.length > 0,
+    fadN: withN.filter(r => r.probe_d <= r.novel_d).length, own: mean(rs.map(r => r.own_d)),
+    cos: mean(rs.map(r => r.auc_ref)), cosAll: rs.map(r => r.auc_ref) };
+}
+/* Same validity rules as RESULTS.md [R9]: savings only if A was learned and forgotten. */
+function ablNote(st) {
+  if (st.rch === 0) return `never relearned (0/${st.n})`;
+  if (st.own < 0.1) return `not valid: A never learned (margin ${fmt(st.own)})`;
+  if (st.hasN && st.fadN < st.n / 2) return `not valid: A not forgotten (${st.fadN}/${st.n})`;
+  return null;
+}
+function renderAblation() {
+  const tbl = [];
+  for (const ov of OV) {
+    const rows = ABL_ROWS.map(([key, name]) => {
+      const st = ablStats(ov.key, key), note = ablNote(st);
+      return { name, st, note, color: key === "no_pool" ? "--delete" : "--pool" };
+    });
+    hbars(`abl-s-${ov.id}`, {
+      rows: rows.map(r => ({ label: r.name, v: r.note ? NaN : Math.max(1, mean(r.st.sv)), note: r.note, color: r.color,
+        tip: [{ value: r.note || fmt(mean(r.st.sv), 1) + "× ± " + fmt(sd(r.st.sv), 1), name: "savings vs C, D" },
+              { value: `${r.st.rch} of ${r.st.n}`, name: "runs relearned A" },
+              { value: r.st.hasN ? `${r.st.fadN} of ${r.st.n}` : "no novel test at overlap 0", name: "A forgotten (novel test)" }] })),
+      domain: [1, 200], ticks: [1, 10, 100], tickFmt: t => t + "×", valFmt: v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + "×",
+      log: true, labelW: 130 });
+    hbars(`abl-c-${ov.id}`, {
+      rows: rows.map(r => ({ label: r.name, v: r.st.cos, color: r.color,
+        tip: [{ value: fmt(r.st.cos), name: "cos_ref, mean" }, { value: r.st.cosAll.map(x => fmt(x)).join(", "), name: "per seed" }] })),
+      domain: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1], tickFmt: t => t.toFixed(2), valFmt: v => v.toFixed(2), labelW: 130 });
+    for (const r of rows) tbl.push([ov.name, r.name, r.note || fmt(mean(r.st.sv), 1) + "×", `${r.st.rch}/${r.st.n}`,
+      r.st.hasN ? `${r.st.fadN}/${r.st.n}` : "–", fmt(r.st.own), fmt(r.st.cos)]);
+  }
+  table("tbl-abl", ["", "condition", "savings vs C, D", "relearned", "forgotten (novel test)", "A's own margin", "cos_ref"], tbl);
+}
+
+/* ---- section 4: schedule-1 capacity -------------------------------------- */
+const CAP_ROWS = [
+  { label: "s1_ov0_noidf_prot_off", name: "overlap 0" },
+  { label: "s1_ov0_noidf_prot_on", name: "overlap 0, protection" },
+  { label: "s1_ov0.5_noidf_prot_off", name: "overlap 0.5, no IDF" },
+  { label: "s1_ov0.5_noidf_prot_on", name: "overlap 0.5, no IDF, prot." },
+  { label: "s1_ov0.5_idf_prot_off", name: "overlap 0.5, IDF" },
+  { label: "s1_ov0.5_idf_prot_on", name: "overlap 0.5, IDF, prot." },
+];
+function renderCapacity() {
+  const phases = [...new Set(CL1.sort((a, b) => a.phase - b.phase).map(r => r.new))];
+  const cell = (label, i) => CL1.filter(r => r.label === label && r.phase === i);
+  heat("cap-heat", { rows: CAP_ROWS, cols: phases, get: (r, i) => {
+    const rs = cell(r.label, i), ok = rs.filter(x => x.t_new > 0);
+    return { v: ok.length, n: rs.length, t: ok.length ? fmt0(mean(ok.map(x => x.t_new))) : "–" };
+  } });
+  legend("legend-heat", [0, 1, 2, 3, 4].map(v => ({ name: `${v} of 4`, color: "--heat" + v })), "rect");
+  const PROT = [{ key: "prot_off", name: "protection off", color: "--prot-off" }, { key: "prot_on", name: "protection on", color: "--prot-on" }];
+  legend("legend-prot", PROT, "line");
+  const tbl = [];
+  for (const [id, pre] of [["0", "s1_ov0_noidf_"], ["05", "s1_ov0.5_idf_"]]) {
+    const series = PROT.map(p => ({ ...p, values: phases.map((_, i) => mean(cell(pre + p.key, i).map(r => r.old_mean))),
+      z: phases.map((_, i) => mean(cell(pre + p.key, i).map(r => r.z))) }));
+    lines(`cap-m-${id}`, { xs: phases, series, yMax: 1, yTicks: [0, 0.25, 0.5, 0.75, 1], yFmt: t => t.toFixed(2),
+      tipRows: i => series.map(s => ({ value: fmt(s.values[i]), name: `${s.name} (Z ${fmt(s.z[i])})`, color: css(s.color) })) });
+  }
+  for (const r of CAP_ROWS) phases.forEach((p, i) => {
+    const rs = cell(r.label, i), ok = rs.filter(x => x.t_new > 0);
+    tbl.push([r.name, p, `${ok.length}/${rs.length}`, ok.length ? fmt0(mean(ok.map(x => x.t_new))) : "–",
+      fmt(mean(rs.map(x => x.own_new))), fmt(mean(rs.map(x => x.old_mean))), fmt(mean(rs.map(x => x.z)))]);
+  });
+  table("tbl-cap", ["config", "new pattern", "learned", "ticks (learned runs)", "end margin", "older patterns' margin", "Z margin"], tbl);
+}
+
+/* ---- render (again on resize and on light/dark change) ------------------- */
+function renderAll() { hideTip(); renderReturn(); renderAblation(); renderCapacity(); }
+renderAll();
+/* Re-render only when the width changes (rendering itself changes the height). */
+const mainEl = document.querySelector("main");
+let rt, lastW = mainEl.clientWidth;
+new ResizeObserver(() => {
+  if (mainEl.clientWidth === lastW) return;
+  lastW = mainEl.clientWidth;
+  clearTimeout(rt); rt = setTimeout(renderAll, 120);
+}).observe(mainEl);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+</body>
+</html>

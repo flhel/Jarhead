@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarhead v1 results</title>
+<!--
+  Template for docs/v1_results.html. Do not open this file directly: run
+  scripts/make_viz.sh, which replaces the DATA marker below with the result
+  lines (RESULTS.md [R9], [R10]) and writes the self-contained page.
+-->
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+    --pool: #257de0; --delete: #f47230; --cap: #00b894;
+    --prot-off: #6a4ce2; --prot-on: #ee7fac;
+    --heat0: #efefef; --heat1: #b6d5f8; --heat2: #6aabf1; --heat3: #2370cd; --heat4: #0f4a96;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919;
+      --ink: #efefef; --ink2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+      --pool: #338ced; --delete: #e76624; --cap: #00a888;
+      --prot-off: #9887ef; --prot-on: #e24d8b;
+      --heat0: #2a2a2a; --heat1: #1757ac; --heat2: #2370cd; --heat3: #338ced; --heat4: #84b9f3;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --pool: #338ced; --delete: #e76624; --cap: #00a888;
+    --prot-off: #9887ef; --prot-on: #e24d8b;
+    --heat0: #2a2a2a; --heat1: #1757ac; --heat2: #2370cd; --heat3: #338ced; --heat4: #84b9f3;
+  }
+  html, body { margin: 0; }
+  .viz-root {
+    background: var(--page); color: var(--ink); min-height: 100vh;
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; color: var(--ink2); }
+  p { margin: 6px 0; max-width: 78ch; }
+  .sub { color: var(--ink2); }
+  code { font-size: 12.5px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--ring); border-radius: 12px;
+    padding: 20px; margin: 20px 0;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 28px; margin-top: 12px; }
+  .grid-wide { display: grid; grid-template-columns: 2fr 1fr; gap: 20px 28px; margin-top: 12px; }
+  @media (max-width: 760px) { .grid2, .grid-wide { grid-template-columns: 1fr; } }
+  .chart { width: 100%; }
+  .chart svg { display: block; overflow: visible; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; color: var(--ink2); font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key-rect { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .key-line { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+  .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+  .tile .label { color: var(--ink2); font-size: 13px; }
+  .tile .value { font-size: 28px; font-weight: 600; margin: 2px 0; }
+  .tile .note { color: var(--ink2); font-size: 12.5px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--ink2); font-size: 13px; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 3px 10px; border-bottom: 1px solid var(--grid); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink2); font-weight: 600; }
+  .tick { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .vlabel { fill: var(--ink); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .note-txt { fill: var(--ink2); font-size: 11.5px; font-style: italic; }
+  .mark { cursor: default; outline: none; }
+  .mark:hover, .mark:focus-visible { filter: brightness(1.15); }
+  .mark:focus-visible { stroke: var(--ink); stroke-width: 1.5px; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--ring);
+    border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    max-width: 300px;
+  }
+  #tip .t-head { color: var(--ink2); margin-bottom: 4px; }
+  #tip .t-row { display: flex; align-items: center; gap: 8px; }
+  #tip .t-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #tip .t-name { color: var(--ink2); }
+  footer { color: var(--ink2); font-size: 12.5px; margin-top: 24px; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <h1>Jarhead v1 results</h1>
+  <p class="sub">Spiking network with an energy budget, Hebbian learning, homeostasis and a dormant pool
+    for forgotten connections. Research question: does the dormant pool make the network relearn old
+    patterns faster than it learned them the first time ("savings")? Details and commands:
+    <code>RESULTS.md</code> sections [R9] and [R10].</p>
+
+  <div class="summary">
+    <div class="tile"><div class="label">A relearned after 11 new patterns, overlap 0</div>
+      <div class="value" id="tile-a"></div><div class="note">ticks to criterion on return, pool vs delete</div></div>
+    <div class="tile"><div class="label">Same neurons as before (cos_ref), overlap 0</div>
+      <div class="value" id="tile-cos"></div><div class="note">first return presentation of A, pool vs delete</div></div>
+    <div class="tile"><div class="label">Capacity with rehearsal</div>
+      <div class="value">≈ 6–8 patterns</div><div class="note">then no new pattern is learned (schedule 1)</div></div>
+  </div>
+
+  <!-- 1 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>1 · Returning after many new patterns</h2>
+    <p class="sub">After 11 new patterns (E…O) were learned one at a time without rehearsal, A, H and M
+      are shown again. All three had faded before (probe margin below the never-learned control pattern).
+      Lower ticks = faster relearning; cos_ref = 1 means the same neurons as before. Mean of 4 seeds,
+      IDF on. "cap 2048" = pool shrunk from 8192 to 2048 traces so that old traces get evicted.</p>
+    <div class="legend" id="legend-mem"></div>
+    <div class="grid2">
+      <div><h3>Ticks to criterion on return · overlap 0</h3><div class="chart" id="ret-t-0"></div></div>
+      <div><h3>Ticks to criterion on return · overlap 0.5</h3><div class="chart" id="ret-t-05"></div></div>
+      <div><h3>cos_ref, first return presentation · overlap 0</h3><div class="chart" id="ret-c-0"></div></div>
+      <div><h3>cos_ref, first return presentation · overlap 0.5</h3><div class="chart" id="ret-c-05"></div></div>
+    </div>
+    <p class="sub">First learning took A ~1650 (overlap 0) / ~3540 ticks (overlap 0.5), but H and M only
+      ~230: the trained network learns a new pattern in about one presentation, and the criterion cannot
+      be met before the second (≥ 210 ticks). For H and M, compare pool against delete, not first
+      learning against return.</p>
+    <details><summary>Table view</summary><div id="tbl-ret"></div></details>
+  </section>
+
+  <!-- 2 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>2 · A's traces in the pool, and A's savings</h2>
+    <p class="sub">Dormant traces from A's own inputs (shared inputs not counted) at the end of every
+      phase, and A's savings on return (first-learning ticks / return ticks, mean of per-seed ratios).
+      The pool evicts the oldest trace first when it is full. Savings survive exactly as long as
+      A's traces do.</p>
+    <div class="legend" id="legend-mem2"></div>
+    <div class="grid-wide">
+      <div><h3>A's traces at the end of each phase · overlap 0</h3><div class="chart" id="tr-0"></div></div>
+      <div><h3>A's savings · overlap 0</h3><div class="chart" id="sav-0"></div></div>
+      <div><h3>A's traces at the end of each phase · overlap 0.5</h3><div class="chart" id="tr-05"></div></div>
+      <div><h3>A's savings · overlap 0.5</h3><div class="chart" id="sav-05"></div></div>
+    </div>
+    <p class="sub">R = the return phase, where the traces are reactivated (moved back into active
+      synapses), so the count drops. Delete keeps no traces (0 throughout).</p>
+    <details><summary>Table view</summary><div id="tbl-tr"></div></details>
+  </section>
+
+  <!-- 3 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>3 · Ablation: one mechanism off at a time (A/B/A)</h2>
+    <p class="sub">Main configuration (main512, phase 2 at 2×, pool, no IDF), 8 seeds. Savings = ticks
+      to criterion for A in phase 1 / phase 3 (log scale; 1 = no savings). A savings value only counts if
+      A was learned and then really forgotten; otherwise the row says why. The orange row deletes
+      forgotten synapses instead of keeping them in the pool.</p>
+    <div class="grid2">
+      <div><h3>Savings vs C, D · overlap 0</h3><div class="chart" id="abl-s-0"></div></div>
+      <div><h3>Savings vs C, D · overlap 0.5</h3><div class="chart" id="abl-s-05"></div></div>
+      <div><h3>cos_ref (mean of first 10 return presentations) · overlap 0</h3><div class="chart" id="abl-c-0"></div></div>
+      <div><h3>cos_ref (mean of first 10 return presentations) · overlap 0.5</h3><div class="chart" id="abl-c-05"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="tbl-abl"></div></details>
+  </section>
+
+  <!-- 4 ---------------------------------------------------------------- -->
+  <section class="card">
+    <h2>4 · Capacity with rehearsal (schedule 1)</h2>
+    <p class="sub">Each phase shows every pattern learned so far plus the new one. Top: in how many of
+      4 runs the new pattern reached the criterion. Bottom: mean probe margin of the older patterns at
+      the end of the phase (higher = still clearly recognizable). Protection = <code>--protect_w=0.5
+      --protect_floor=0.9</code>.</p>
+    <h3 style="margin-top:12px">Runs in which the new pattern was learned (of 4)</h3>
+    <div class="chart" id="cap-heat"></div>
+    <div class="legend" id="legend-heat"></div>
+    <div class="legend" id="legend-prot"></div>
+    <div class="grid2">
+      <div><h3>Mean margin of older patterns · overlap 0</h3><div class="chart" id="cap-m-0"></div></div>
+      <div><h3>Mean margin of older patterns · overlap 0.5, IDF</h3><div class="chart" id="cap-m-05"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="tbl-cap"></div></details>
+  </section>
+
+  <footer>Built by <code>scripts/make_viz.sh</code> from <code>results/return/all.txt</code>,
+    <code>results/continual/s1_all.txt</code> and <code>results/ablation/ablation.txt</code>.</footer>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script type="text/plain" id="data-ret">
+RET,label=ov0_pool,seed=1,pat=A,t_first=1660,t_ret=30,probe=-0.443,z=0.412,cos1=0.905,cos10=0.902
+RET,label=ov0_pool,seed=1,pat=H,t_first=260,t_ret=10,probe=-0.483,z=0.412,cos1=0.968,cos10=0.968
+RET,label=ov0_pool,seed=1,pat=M,t_first=230,t_ret=20,probe=-0.402,z=0.412,cos1=0.974,cos10=0.966
+RET,label=ov0_pool,seed=2,pat=A,t_first=1670,t_ret=20,probe=-0.396,z=0.363,cos1=0.953,cos10=0.950
+RET,label=ov0_pool,seed=2,pat=H,t_first=250,t_ret=20,probe=-0.443,z=0.363,cos1=0.972,cos10=0.965
+RET,label=ov0_pool,seed=2,pat=M,t_first=230,t_ret=10,probe=-0.412,z=0.363,cos1=0.973,cos10=0.966
+RET,label=ov0_pool,seed=3,pat=A,t_first=1650,t_ret=20,probe=-0.396,z=0.433,cos1=0.963,cos10=0.949
+RET,label=ov0_pool,seed=3,pat=H,t_first=230,t_ret=20,probe=-0.420,z=0.433,cos1=0.961,cos10=0.960
+RET,label=ov0_pool,seed=3,pat=M,t_first=230,t_ret=20,probe=-0.423,z=0.433,cos1=0.973,cos10=0.971
+RET,label=ov0_pool,seed=4,pat=A,t_first=1620,t_ret=20,probe=-0.457,z=0.455,cos1=0.945,cos10=0.941
+RET,label=ov0_pool,seed=4,pat=H,t_first=240,t_ret=20,probe=-0.455,z=0.455,cos1=0.966,cos10=0.964
+RET,label=ov0_pool,seed=4,pat=M,t_first=220,t_ret=20,probe=-0.343,z=0.455,cos1=0.971,cos10=0.963
+RET,label=ov0_delete,seed=1,pat=A,t_first=1660,t_ret=230,probe=-0.388,z=0.430,cos1=0.115,cos10=0.121
+RET,label=ov0_delete,seed=1,pat=H,t_first=260,t_ret=220,probe=-0.524,z=0.430,cos1=0.046,cos10=0.039
+RET,label=ov0_delete,seed=1,pat=M,t_first=230,t_ret=270,probe=-0.451,z=0.430,cos1=0.096,cos10=0.093
+RET,label=ov0_delete,seed=2,pat=A,t_first=1670,t_ret=230,probe=-0.454,z=0.361,cos1=0.072,cos10=0.069
+RET,label=ov0_delete,seed=2,pat=H,t_first=220,t_ret=230,probe=-0.478,z=0.361,cos1=0.081,cos10=0.075
+RET,label=ov0_delete,seed=2,pat=M,t_first=220,t_ret=230,probe=-0.419,z=0.361,cos1=0.081,cos10=0.072
+RET,label=ov0_delete,seed=3,pat=A,t_first=1650,t_ret=240,probe=-0.479,z=0.445,cos1=0.085,cos10=0.076
+RET,label=ov0_delete,seed=3,pat=H,t_first=230,t_ret=240,probe=-0.492,z=0.445,cos1=0.092,cos10=0.070
+RET,label=ov0_delete,seed=3,pat=M,t_first=230,t_ret=230,probe=-0.387,z=0.445,cos1=0.068,cos10=0.068
+RET,label=ov0_delete,seed=4,pat=A,t_first=1620,t_ret=230,probe=-0.495,z=0.434,cos1=0.075,cos10=0.085
+RET,label=ov0_delete,seed=4,pat=H,t_first=230,t_ret=230,probe=-0.512,z=0.434,cos1=0.081,cos10=0.074
+RET,label=ov0_delete,seed=4,pat=M,t_first=220,t_ret=240,probe=-0.436,z=0.434,cos1=0.053,cos10=0.050
+RET,label=ov0_cap2048,seed=1,pat=A,t_first=1660,t_ret=230,probe=-0.450,z=0.411,cos1=0.015,cos10=0.012
+RET,label=ov0_cap2048,seed=1,pat=H,t_first=260,t_ret=230,probe=-0.489,z=0.411,cos1=0.081,cos10=0.058
+RET,label=ov0_cap2048,seed=1,pat=M,t_first=230,t_ret=10,probe=-0.397,z=0.411,cos1=0.973,cos10=0.972
+RET,label=ov0_cap2048,seed=2,pat=A,t_first=1670,t_ret=230,probe=-0.374,z=0.312,cos1=0.041,cos10=0.017
+RET,label=ov0_cap2048,seed=2,pat=H,t_first=240,t_ret=230,probe=-0.445,z=0.312,cos1=0.084,cos10=0.061
+RET,label=ov0_cap2048,seed=2,pat=M,t_first=220,t_ret=10,probe=-0.434,z=0.312,cos1=0.971,cos10=0.975
+RET,label=ov0_cap2048,seed=3,pat=A,t_first=1650,t_ret=250,probe=-0.411,z=0.415,cos1=0.010,cos10=0.011
+RET,label=ov0_cap2048,seed=3,pat=H,t_first=230,t_ret=240,probe=-0.453,z=0.415,cos1=0.096,cos10=0.077
+RET,label=ov0_cap2048,seed=3,pat=M,t_first=240,t_ret=20,probe=-0.385,z=0.415,cos1=0.969,cos10=0.965
+RET,label=ov0_cap2048,seed=4,pat=A,t_first=1620,t_ret=230,probe=-0.441,z=0.446,cos1=0.016,cos10=0.012
+RET,label=ov0_cap2048,seed=4,pat=H,t_first=240,t_ret=230,probe=-0.464,z=0.446,cos1=0.053,cos10=0.061
+RET,label=ov0_cap2048,seed=4,pat=M,t_first=220,t_ret=20,probe=-0.363,z=0.446,cos1=0.968,cos10=0.965
+RET,label=ov0.5_pool,seed=1,pat=A,t_first=3640,t_ret=20,probe=-0.364,z=0.147,cos1=0.918,cos10=0.911
+RET,label=ov0.5_pool,seed=1,pat=H,t_first=240,t_ret=210,probe=-0.073,z=0.147,cos1=0.628,cos10=0.702
+RET,label=ov0.5_pool,seed=1,pat=M,t_first=230,t_ret=210,probe=-0.159,z=0.147,cos1=0.814,cos10=0.844
+RET,label=ov0.5_pool,seed=2,pat=A,t_first=3460,t_ret=30,probe=-0.318,z=0.227,cos1=0.897,cos10=0.906
+RET,label=ov0.5_pool,seed=2,pat=H,t_first=240,t_ret=150,probe=-0.158,z=0.227,cos1=0.756,cos10=0.811
+RET,label=ov0.5_pool,seed=2,pat=M,t_first=230,t_ret=40,probe=-0.143,z=0.227,cos1=0.820,cos10=0.837
+RET,label=ov0.5_pool,seed=3,pat=A,t_first=3610,t_ret=30,probe=-0.326,z=0.158,cos1=0.926,cos10=0.914
+RET,label=ov0.5_pool,seed=3,pat=H,t_first=240,t_ret=420,probe=-0.038,z=0.158,cos1=0.605,cos10=0.701
+RET,label=ov0.5_pool,seed=3,pat=M,t_first=230,t_ret=40,probe=-0.161,z=0.158,cos1=0.809,cos10=0.855
+RET,label=ov0.5_pool,seed=4,pat=A,t_first=3460,t_ret=30,probe=-0.323,z=0.259,cos1=0.935,cos10=0.925
+RET,label=ov0.5_pool,seed=4,pat=H,t_first=270,t_ret=210,probe=-0.146,z=0.259,cos1=0.706,cos10=0.751
+RET,label=ov0.5_pool,seed=4,pat=M,t_first=220,t_ret=40,probe=-0.106,z=0.259,cos1=0.858,cos10=0.873
+RET,label=ov0.5_delete,seed=1,pat=A,t_first=3640,t_ret=260,probe=-0.329,z=0.303,cos1=0.230,cos10=0.207
+RET,label=ov0.5_delete,seed=1,pat=H,t_first=230,t_ret=240,probe=-0.080,z=0.303,cos1=0.472,cos10=0.441
+RET,label=ov0.5_delete,seed=1,pat=M,t_first=230,t_ret=240,probe=-0.188,z=0.303,cos1=0.309,cos10=0.327
+RET,label=ov0.5_delete,seed=2,pat=A,t_first=3430,t_ret=240,probe=-0.418,z=0.327,cos1=0.219,cos10=0.195
+RET,label=ov0.5_delete,seed=2,pat=H,t_first=240,t_ret=240,probe=-0.126,z=0.327,cos1=0.434,cos10=0.438
+RET,label=ov0.5_delete,seed=2,pat=M,t_first=250,t_ret=260,probe=-0.099,z=0.327,cos1=0.412,cos10=0.409
+RET,label=ov0.5_delete,seed=3,pat=A,t_first=3610,t_ret=440,probe=-0.442,z=0.259,cos1=0.207,cos10=0.182
+RET,label=ov0.5_delete,seed=3,pat=H,t_first=240,t_ret=230,probe=-0.120,z=0.259,cos1=0.449,cos10=0.419
+RET,label=ov0.5_delete,seed=3,pat=M,t_first=230,t_ret=280,probe=-0.197,z=0.259,cos1=0.318,cos10=0.325
+RET,label=ov0.5_delete,seed=4,pat=A,t_first=3460,t_ret=240,probe=-0.484,z=0.274,cos1=0.127,cos10=0.131
+RET,label=ov0.5_delete,seed=4,pat=H,t_first=260,t_ret=230,probe=-0.111,z=0.274,cos1=0.512,cos10=0.503
+RET,label=ov0.5_delete,seed=4,pat=M,t_first=220,t_ret=240,probe=-0.227,z=0.274,cos1=0.369,cos10=0.367
+RET,label=ov0.5_cap2048,seed=1,pat=A,t_first=3640,t_ret=240,probe=-0.429,z=0.280,cos1=0.170,cos10=0.226
+RET,label=ov0.5_cap2048,seed=1,pat=H,t_first=230,t_ret=210,probe=-0.083,z=0.280,cos1=0.716,cos10=0.730
+RET,label=ov0.5_cap2048,seed=1,pat=M,t_first=230,t_ret=40,probe=-0.182,z=0.280,cos1=0.875,cos10=0.872
+RET,label=ov0.5_cap2048,seed=2,pat=A,t_first=3460,t_ret=210,probe=-0.415,z=0.285,cos1=0.405,cos10=0.427
+RET,label=ov0.5_cap2048,seed=2,pat=H,t_first=240,t_ret=40,probe=-0.159,z=0.285,cos1=0.821,cos10=0.812
+RET,label=ov0.5_cap2048,seed=2,pat=M,t_first=240,t_ret=40,probe=-0.171,z=0.285,cos1=0.820,cos10=0.833
+RET,label=ov0.5_cap2048,seed=3,pat=A,t_first=3610,t_ret=440,probe=-0.320,z=0.209,cos1=0.201,cos10=0.168
+RET,label=ov0.5_cap2048,seed=3,pat=H,t_first=240,t_ret=210,probe=-0.067,z=0.209,cos1=0.706,cos10=0.710
+RET,label=ov0.5_cap2048,seed=3,pat=M,t_first=230,t_ret=40,probe=-0.169,z=0.209,cos1=0.863,cos10=0.883
+RET,label=ov0.5_cap2048,seed=4,pat=A,t_first=3460,t_ret=240,probe=-0.479,z=0.270,cos1=0.101,cos10=0.142
+RET,label=ov0.5_cap2048,seed=4,pat=H,t_first=270,t_ret=210,probe=-0.128,z=0.270,cos1=0.729,cos10=0.730
+RET,label=ov0.5_cap2048,seed=4,pat=M,t_first=220,t_ret=40,probe=-0.187,z=0.270,cos1=0.862,cos10=0.864
+</script>
+<script type="text/plain" id="data-clp">
+CLP,label=ov0_pool,seed=1,phase=0,name=E,pool=2354,evicted=0,tr_A=1056,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=1,name=F,pool=3130,evicted=0,tr_A=1261,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=2,name=G,pool=3768,evicted=0,tr_A=1261,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=3,name=H,pool=4445,evicted=0,tr_A=1261,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=4,name=I,pool=5121,evicted=0,tr_A=1260,tr_H=567,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=5,name=J,pool=5823,evicted=0,tr_A=1261,tr_H=677,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=6,name=K,pool=6525,evicted=0,tr_A=1260,tr_H=680,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=7,name=L,pool=7326,evicted=0,tr_A=1261,tr_H=678,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=8,name=M,pool=8064,evicted=0,tr_A=1261,tr_H=678,tr_M=0
+CLP,label=ov0_pool,seed=1,phase=9,name=N,pool=8192,evicted=684,tr_A=1012,tr_H=681,tr_M=711
+CLP,label=ov0_pool,seed=1,phase=10,name=O,pool=8192,evicted=797,tr_A=473,tr_H=681,tr_M=768
+CLP,label=ov0_pool,seed=1,phase=11,name=R,pool=7330,evicted=0,tr_A=44,tr_H=48,tr_M=93
+CLP,label=ov0_pool,seed=2,phase=0,name=E,pool=2544,evicted=0,tr_A=1096,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=1,name=F,pool=3348,evicted=0,tr_A=1283,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=2,name=G,pool=3993,evicted=0,tr_A=1284,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=3,name=H,pool=4644,evicted=0,tr_A=1284,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=4,name=I,pool=5294,evicted=0,tr_A=1284,tr_H=605,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=5,name=J,pool=5972,evicted=0,tr_A=1283,tr_H=682,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=6,name=K,pool=6628,evicted=0,tr_A=1284,tr_H=684,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=7,name=L,pool=7416,evicted=0,tr_A=1281,tr_H=683,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=8,name=M,pool=8172,evicted=0,tr_A=1283,tr_H=683,tr_M=0
+CLP,label=ov0_pool,seed=2,phase=9,name=N,pool=8192,evicted=793,tr_A=1046,tr_H=684,tr_M=724
+CLP,label=ov0_pool,seed=2,phase=10,name=O,pool=8192,evicted=771,tr_A=782,tr_H=685,tr_M=798
+CLP,label=ov0_pool,seed=2,phase=11,name=R,pool=6977,evicted=0,tr_A=57,tr_H=59,tr_M=78
+CLP,label=ov0_pool,seed=3,phase=0,name=E,pool=2449,evicted=0,tr_A=956,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=1,name=F,pool=3358,evicted=0,tr_A=1279,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=2,name=G,pool=4025,evicted=0,tr_A=1281,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=3,name=H,pool=4709,evicted=0,tr_A=1281,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=4,name=I,pool=5377,evicted=0,tr_A=1281,tr_H=583,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=5,name=J,pool=6122,evicted=0,tr_A=1281,tr_H=682,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=6,name=K,pool=6890,evicted=0,tr_A=1280,tr_H=680,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=7,name=L,pool=7644,evicted=0,tr_A=1281,tr_H=682,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=8,name=M,pool=8192,evicted=277,tr_A=1236,tr_H=681,tr_M=0
+CLP,label=ov0_pool,seed=3,phase=9,name=N,pool=8192,evicted=732,tr_A=877,tr_H=681,tr_M=690
+CLP,label=ov0_pool,seed=3,phase=10,name=O,pool=8192,evicted=824,tr_A=736,tr_H=682,tr_M=809
+CLP,label=ov0_pool,seed=3,phase=11,name=R,pool=7029,evicted=5,tr_A=40,tr_H=68,tr_M=59
+CLP,label=ov0_pool,seed=4,phase=0,name=E,pool=2500,evicted=0,tr_A=1068,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=1,name=F,pool=3283,evicted=0,tr_A=1292,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=2,name=G,pool=3960,evicted=0,tr_A=1297,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=3,name=H,pool=4662,evicted=0,tr_A=1297,tr_H=0,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=4,name=I,pool=5511,evicted=0,tr_A=1297,tr_H=650,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=5,name=J,pool=6240,evicted=0,tr_A=1297,tr_H=735,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=6,name=K,pool=6897,evicted=0,tr_A=1297,tr_H=736,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=7,name=L,pool=7667,evicted=0,tr_A=1297,tr_H=735,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=8,name=M,pool=8192,evicted=352,tr_A=1194,tr_H=735,tr_M=0
+CLP,label=ov0_pool,seed=4,phase=9,name=N,pool=8189,evicted=695,tr_A=878,tr_H=736,tr_M=635
+CLP,label=ov0_pool,seed=4,phase=10,name=O,pool=8192,evicted=719,tr_A=754,tr_H=736,tr_M=760
+CLP,label=ov0_pool,seed=4,phase=11,name=R,pool=7065,evicted=0,tr_A=35,tr_H=69,tr_M=55
+CLP,label=ov0_delete,seed=1,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=1,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=2,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=3,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_delete,seed=4,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=0,name=E,pool=2048,evicted=306,tr_A=980,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=1,name=F,pool=2048,evicted=783,tr_A=729,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=2,name=G,pool=2048,evicted=653,tr_A=468,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=3,name=H,pool=2043,evicted=702,tr_A=137,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=4,name=I,pool=2048,evicted=674,tr_A=0,tr_H=571,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=5,name=J,pool=2048,evicted=716,tr_A=0,tr_H=698,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=6,name=K,pool=2048,evicted=779,tr_A=0,tr_H=649,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=7,name=L,pool=2048,evicted=757,tr_A=0,tr_H=11,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=8,name=M,pool=2048,evicted=742,tr_A=0,tr_H=2,tr_M=0
+CLP,label=ov0_cap2048,seed=1,phase=9,name=N,pool=2048,evicted=817,tr_A=0,tr_H=1,tr_M=730
+CLP,label=ov0_cap2048,seed=1,phase=10,name=O,pool=2048,evicted=790,tr_A=0,tr_H=0,tr_M=799
+CLP,label=ov0_cap2048,seed=1,phase=11,name=R,pool=2048,evicted=211,tr_A=0,tr_H=1,tr_M=90
+CLP,label=ov0_cap2048,seed=2,phase=0,name=E,pool=2048,evicted=497,tr_A=933,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=1,name=F,pool=2048,evicted=802,tr_A=785,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=2,name=G,pool=2046,evicted=642,tr_A=589,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=3,name=H,pool=2048,evicted=680,tr_A=137,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=4,name=I,pool=2048,evicted=669,tr_A=2,tr_H=616,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=5,name=J,pool=2048,evicted=672,tr_A=1,tr_H=691,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=6,name=K,pool=2048,evicted=685,tr_A=0,tr_H=692,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=7,name=L,pool=2047,evicted=752,tr_A=0,tr_H=4,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=8,name=M,pool=2048,evicted=786,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=2,phase=9,name=N,pool=2048,evicted=820,tr_A=0,tr_H=0,tr_M=714
+CLP,label=ov0_cap2048,seed=2,phase=10,name=O,pool=2048,evicted=811,tr_A=0,tr_H=0,tr_M=788
+CLP,label=ov0_cap2048,seed=2,phase=11,name=R,pool=2043,evicted=157,tr_A=0,tr_H=0,tr_M=75
+CLP,label=ov0_cap2048,seed=3,phase=0,name=E,pool=2048,evicted=401,tr_A=841,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=1,name=F,pool=2048,evicted=920,tr_A=857,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=2,name=G,pool=2048,evicted=651,tr_A=643,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=3,name=H,pool=2048,evicted=687,tr_A=146,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=4,name=I,pool=2048,evicted=725,tr_A=0,tr_H=615,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=5,name=J,pool=2048,evicted=738,tr_A=0,tr_H=705,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=6,name=K,pool=2048,evicted=799,tr_A=0,tr_H=584,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=7,name=L,pool=2048,evicted=760,tr_A=0,tr_H=7,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=8,name=M,pool=2048,evicted=823,tr_A=0,tr_H=3,tr_M=0
+CLP,label=ov0_cap2048,seed=3,phase=9,name=N,pool=2048,evicted=721,tr_A=0,tr_H=2,tr_M=665
+CLP,label=ov0_cap2048,seed=3,phase=10,name=O,pool=2048,evicted=814,tr_A=0,tr_H=1,tr_M=807
+CLP,label=ov0_cap2048,seed=3,phase=11,name=R,pool=2048,evicted=272,tr_A=0,tr_H=1,tr_M=93
+CLP,label=ov0_cap2048,seed=4,phase=0,name=E,pool=2048,evicted=452,tr_A=915,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=1,name=F,pool=2048,evicted=806,tr_A=872,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=2,name=G,pool=2048,evicted=666,tr_A=646,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=3,name=H,pool=2048,evicted=674,tr_A=120,tr_H=0,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=4,name=I,pool=2048,evicted=870,tr_A=0,tr_H=652,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=5,name=J,pool=2048,evicted=772,tr_A=0,tr_H=743,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=6,name=K,pool=2048,evicted=702,tr_A=0,tr_H=626,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=7,name=L,pool=2048,evicted=739,tr_A=0,tr_H=8,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=8,name=M,pool=2048,evicted=873,tr_A=0,tr_H=3,tr_M=0
+CLP,label=ov0_cap2048,seed=4,phase=9,name=N,pool=2048,evicted=728,tr_A=0,tr_H=1,tr_M=663
+CLP,label=ov0_cap2048,seed=4,phase=10,name=O,pool=2048,evicted=720,tr_A=0,tr_H=0,tr_M=772
+CLP,label=ov0_cap2048,seed=4,phase=11,name=R,pool=2048,evicted=305,tr_A=0,tr_H=0,tr_M=80
+CLP,label=ov0.5_pool,seed=1,phase=0,name=E,pool=1853,evicted=0,tr_A=422,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=1,name=F,pool=2230,evicted=0,tr_A=505,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=2,name=G,pool=2332,evicted=0,tr_A=505,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=3,name=H,pool=2443,evicted=0,tr_A=505,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=4,name=I,pool=2593,evicted=0,tr_A=505,tr_H=75,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=5,name=J,pool=2798,evicted=0,tr_A=505,tr_H=92,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=6,name=K,pool=3024,evicted=0,tr_A=505,tr_H=92,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=7,name=L,pool=3298,evicted=0,tr_A=505,tr_H=92,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=8,name=M,pool=3518,evicted=0,tr_A=505,tr_H=92,tr_M=0
+CLP,label=ov0.5_pool,seed=1,phase=9,name=N,pool=3765,evicted=0,tr_A=505,tr_H=92,tr_M=203
+CLP,label=ov0.5_pool,seed=1,phase=10,name=O,pool=4030,evicted=0,tr_A=504,tr_H=92,tr_M=239
+CLP,label=ov0.5_pool,seed=1,phase=11,name=R,pool=3652,evicted=0,tr_A=128,tr_H=18,tr_M=39
+CLP,label=ov0.5_pool,seed=2,phase=0,name=E,pool=1936,evicted=0,tr_A=402,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=1,name=F,pool=2176,evicted=0,tr_A=469,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=2,name=G,pool=2344,evicted=0,tr_A=470,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=3,name=H,pool=2487,evicted=0,tr_A=470,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=4,name=I,pool=2694,evicted=0,tr_A=470,tr_H=174,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=5,name=J,pool=2867,evicted=0,tr_A=470,tr_H=195,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=6,name=K,pool=3075,evicted=0,tr_A=469,tr_H=195,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=7,name=L,pool=3300,evicted=0,tr_A=470,tr_H=195,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=8,name=M,pool=3544,evicted=0,tr_A=470,tr_H=195,tr_M=0
+CLP,label=ov0.5_pool,seed=2,phase=9,name=N,pool=3769,evicted=0,tr_A=470,tr_H=195,tr_M=167
+CLP,label=ov0.5_pool,seed=2,phase=10,name=O,pool=3979,evicted=0,tr_A=468,tr_H=194,tr_M=223
+CLP,label=ov0.5_pool,seed=2,phase=11,name=R,pool=3456,evicted=0,tr_A=99,tr_H=18,tr_M=36
+CLP,label=ov0.5_pool,seed=3,phase=0,name=E,pool=1827,evicted=0,tr_A=374,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=1,name=F,pool=2206,evicted=0,tr_A=477,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=2,name=G,pool=2396,evicted=0,tr_A=479,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=3,name=H,pool=2607,evicted=0,tr_A=479,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=4,name=I,pool=2745,evicted=0,tr_A=479,tr_H=87,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=5,name=J,pool=2957,evicted=0,tr_A=479,tr_H=101,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=6,name=K,pool=3180,evicted=0,tr_A=479,tr_H=101,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=7,name=L,pool=3445,evicted=0,tr_A=479,tr_H=101,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=8,name=M,pool=3693,evicted=0,tr_A=479,tr_H=101,tr_M=0
+CLP,label=ov0.5_pool,seed=3,phase=9,name=N,pool=3920,evicted=0,tr_A=478,tr_H=101,tr_M=173
+CLP,label=ov0.5_pool,seed=3,phase=10,name=O,pool=4216,evicted=0,tr_A=479,tr_H=101,tr_M=240
+CLP,label=ov0.5_pool,seed=3,phase=11,name=R,pool=3861,evicted=0,tr_A=126,tr_H=15,tr_M=37
+CLP,label=ov0.5_pool,seed=4,phase=0,name=E,pool=1837,evicted=0,tr_A=421,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=1,name=F,pool=2175,evicted=0,tr_A=515,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=2,name=G,pool=2331,evicted=0,tr_A=518,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=3,name=H,pool=2526,evicted=0,tr_A=518,tr_H=0,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=4,name=I,pool=2695,evicted=0,tr_A=518,tr_H=136,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=5,name=J,pool=2868,evicted=0,tr_A=518,tr_H=154,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=6,name=K,pool=3072,evicted=0,tr_A=518,tr_H=154,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=7,name=L,pool=3221,evicted=0,tr_A=517,tr_H=154,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=8,name=M,pool=3486,evicted=0,tr_A=517,tr_H=154,tr_M=0
+CLP,label=ov0.5_pool,seed=4,phase=9,name=N,pool=3760,evicted=0,tr_A=518,tr_H=154,tr_M=211
+CLP,label=ov0.5_pool,seed=4,phase=10,name=O,pool=4002,evicted=0,tr_A=517,tr_H=154,tr_M=245
+CLP,label=ov0.5_pool,seed=4,phase=11,name=R,pool=3542,evicted=0,tr_A=148,tr_H=15,tr_M=28
+CLP,label=ov0.5_delete,seed=1,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=1,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=2,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=3,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=0,name=E,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=1,name=F,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=2,name=G,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=3,name=H,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=4,name=I,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=5,name=J,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=6,name=K,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=7,name=L,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=8,name=M,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=9,name=N,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=10,name=O,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_delete,seed=4,phase=11,name=R,pool=0,evicted=0,tr_A=0,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=0,name=E,pool=1853,evicted=0,tr_A=422,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=1,name=F,pool=2048,evicted=182,tr_A=502,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=2,name=G,pool=2048,evicted=99,tr_A=448,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=3,name=H,pool=2048,evicted=116,tr_A=384,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=4,name=I,pool=2048,evicted=139,tr_A=343,tr_H=77,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=5,name=J,pool=2048,evicted=197,tr_A=338,tr_H=92,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=6,name=K,pool=2048,evicted=248,tr_A=338,tr_H=92,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=7,name=L,pool=2048,evicted=256,tr_A=234,tr_H=92,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=8,name=M,pool=2048,evicted=227,tr_A=150,tr_H=92,tr_M=0
+CLP,label=ov0.5_cap2048,seed=1,phase=9,name=N,pool=2048,evicted=298,tr_A=102,tr_H=92,tr_M=221
+CLP,label=ov0.5_cap2048,seed=1,phase=10,name=O,pool=2048,evicted=243,tr_A=20,tr_H=92,tr_M=259
+CLP,label=ov0.5_cap2048,seed=1,phase=11,name=R,pool=2048,evicted=16,tr_A=8,tr_H=14,tr_M=54
+CLP,label=ov0.5_cap2048,seed=2,phase=0,name=E,pool=1936,evicted=0,tr_A=402,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=1,name=F,pool=2048,evicted=128,tr_A=469,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=2,name=G,pool=2048,evicted=165,tr_A=407,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=3,name=H,pool=2048,evicted=147,tr_A=340,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=4,name=I,pool=2048,evicted=207,tr_A=323,tr_H=165,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=5,name=J,pool=2048,evicted=184,tr_A=323,tr_H=195,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=6,name=K,pool=2048,evicted=211,tr_A=322,tr_H=195,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=7,name=L,pool=2048,evicted=239,tr_A=276,tr_H=195,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=8,name=M,pool=2048,evicted=215,tr_A=275,tr_H=195,tr_M=0
+CLP,label=ov0.5_cap2048,seed=2,phase=9,name=N,pool=2048,evicted=225,tr_A=139,tr_H=195,tr_M=162
+CLP,label=ov0.5_cap2048,seed=2,phase=10,name=O,pool=2048,evicted=237,tr_A=51,tr_H=195,tr_M=222
+CLP,label=ov0.5_cap2048,seed=2,phase=11,name=R,pool=1932,evicted=0,tr_A=10,tr_H=32,tr_M=48
+CLP,label=ov0.5_cap2048,seed=3,phase=0,name=E,pool=1827,evicted=0,tr_A=374,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=1,name=F,pool=2048,evicted=158,tr_A=477,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=2,name=G,pool=2048,evicted=184,tr_A=388,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=3,name=H,pool=2048,evicted=212,tr_A=331,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=4,name=I,pool=2048,evicted=135,tr_A=325,tr_H=88,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=5,name=J,pool=2048,evicted=222,tr_A=324,tr_H=105,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=6,name=K,pool=2048,evicted=208,tr_A=293,tr_H=105,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=7,name=L,pool=2048,evicted=252,tr_A=275,tr_H=105,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=8,name=M,pool=2048,evicted=254,tr_A=164,tr_H=105,tr_M=0
+CLP,label=ov0.5_cap2048,seed=3,phase=9,name=N,pool=2048,evicted=258,tr_A=80,tr_H=105,tr_M=200
+CLP,label=ov0.5_cap2048,seed=3,phase=10,name=O,pool=2048,evicted=315,tr_A=2,tr_H=105,tr_M=272
+CLP,label=ov0.5_cap2048,seed=3,phase=11,name=R,pool=2041,evicted=7,tr_A=2,tr_H=22,tr_M=40
+CLP,label=ov0.5_cap2048,seed=4,phase=0,name=E,pool=1837,evicted=0,tr_A=421,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=1,name=F,pool=2048,evicted=126,tr_A=515,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=2,name=G,pool=2048,evicted=154,tr_A=456,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=3,name=H,pool=2048,evicted=180,tr_A=372,tr_H=0,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=4,name=I,pool=2048,evicted=186,tr_A=346,tr_H=128,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=5,name=J,pool=2048,evicted=167,tr_A=346,tr_H=145,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=6,name=K,pool=2048,evicted=230,tr_A=343,tr_H=145,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=7,name=L,pool=2048,evicted=184,tr_A=317,tr_H=145,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=8,name=M,pool=2048,evicted=275,tr_A=291,tr_H=145,tr_M=0
+CLP,label=ov0.5_cap2048,seed=4,phase=9,name=N,pool=2048,evicted=268,tr_A=130,tr_H=145,tr_M=202
+CLP,label=ov0.5_cap2048,seed=4,phase=10,name=O,pool=2048,evicted=260,tr_A=13,tr_H=145,tr_M=245
+CLP,label=ov0.5_cap2048,seed=4,phase=11,name=R,pool=1997,evicted=0,tr_A=11,tr_H=37,tr_M=34
+</script>
+<script type="text/plain" id="data-cl1">
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=0,new=E,t_new=330,own_new=0.961,z=0.367,old_mean=0.876
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=1,new=F,t_new=-1,own_new=0.817,z=0.341,old_mean=0.830
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=2,new=G,t_new=-1,own_new=0.668,z=0.334,old_mean=0.799
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=3,new=H,t_new=2410,own_new=0.821,z=0.325,old_mean=0.852
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=4,new=I,t_new=-1,own_new=0.703,z=0.323,old_mean=0.782
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=5,new=J,t_new=-1,own_new=0.544,z=0.261,old_mean=0.702
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=6,new=K,t_new=-1,own_new=0.477,z=0.073,old_mean=0.609
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=7,new=L,t_new=-1,own_new=0.374,z=0.099,old_mean=0.529
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=8,new=M,t_new=-1,own_new=0.376,z=-0.038,old_mean=0.357
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=9,new=N,t_new=-1,own_new=0.379,z=0.031,old_mean=0.335
+CL,label=s1_ov0_noidf_prot_off,seed=1,phase=10,new=O,t_new=-1,own_new=0.365,z=-0.049,old_mean=0.275
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=0,new=E,t_new=510,own_new=0.948,z=0.253,old_mean=0.847
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=1,new=F,t_new=-1,own_new=0.765,z=0.299,old_mean=0.756
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=2,new=G,t_new=-1,own_new=0.538,z=0.289,old_mean=0.772
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=3,new=H,t_new=-1,own_new=0.646,z=0.314,old_mean=0.772
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=4,new=I,t_new=-1,own_new=0.660,z=0.301,old_mean=0.770
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=5,new=J,t_new=-1,own_new=0.515,z=0.184,old_mean=0.704
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=6,new=K,t_new=-1,own_new=0.457,z=0.098,old_mean=0.593
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=7,new=L,t_new=-1,own_new=0.380,z=0.107,old_mean=0.514
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=8,new=M,t_new=-1,own_new=0.394,z=0.003,old_mean=0.368
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=9,new=N,t_new=-1,own_new=0.362,z=0.013,old_mean=0.303
+CL,label=s1_ov0_noidf_prot_off,seed=2,phase=10,new=O,t_new=-1,own_new=0.358,z=0.037,old_mean=0.283
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=0,new=E,t_new=280,own_new=0.968,z=0.278,old_mean=0.897
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=1,new=F,t_new=1650,own_new=0.885,z=0.333,old_mean=0.877
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=2,new=G,t_new=-1,own_new=0.770,z=0.381,old_mean=0.868
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=3,new=H,t_new=-1,own_new=0.736,z=0.429,old_mean=0.847
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=4,new=I,t_new=-1,own_new=0.534,z=0.232,old_mean=0.750
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=5,new=J,t_new=-1,own_new=0.494,z=0.134,old_mean=0.707
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=6,new=K,t_new=-1,own_new=0.435,z=0.066,old_mean=0.591
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=7,new=L,t_new=-1,own_new=0.366,z=0.051,old_mean=0.483
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=8,new=M,t_new=-1,own_new=0.396,z=0.076,old_mean=0.382
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=9,new=N,t_new=-1,own_new=0.368,z=-0.005,old_mean=0.318
+CL,label=s1_ov0_noidf_prot_off,seed=3,phase=10,new=O,t_new=-1,own_new=0.377,z=0.027,old_mean=0.287
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=0,new=E,t_new=430,own_new=0.956,z=0.377,old_mean=0.884
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=1,new=F,t_new=1630,own_new=0.860,z=0.354,old_mean=0.863
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=2,new=G,t_new=-1,own_new=0.735,z=0.316,old_mean=0.798
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=3,new=H,t_new=-1,own_new=0.636,z=0.313,old_mean=0.783
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=4,new=I,t_new=-1,own_new=0.527,z=0.189,old_mean=0.760
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=5,new=J,t_new=-1,own_new=0.520,z=0.167,old_mean=0.645
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=6,new=K,t_new=-1,own_new=0.419,z=0.188,old_mean=0.559
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=7,new=L,t_new=-1,own_new=0.387,z=0.091,old_mean=0.450
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=8,new=M,t_new=-1,own_new=0.382,z=0.017,old_mean=0.335
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=9,new=N,t_new=-1,own_new=0.386,z=0.058,old_mean=0.291
+CL,label=s1_ov0_noidf_prot_off,seed=4,phase=10,new=O,t_new=-1,own_new=0.354,z=0.014,old_mean=0.246
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=0,new=E,t_new=350,own_new=0.964,z=0.393,old_mean=0.867
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=1,new=F,t_new=1470,own_new=0.842,z=0.345,old_mean=0.846
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=2,new=G,t_new=-1,own_new=0.765,z=0.350,old_mean=0.852
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=3,new=H,t_new=2200,own_new=0.829,z=0.204,old_mean=0.872
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=4,new=I,t_new=-1,own_new=0.689,z=0.411,old_mean=0.811
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=5,new=J,t_new=-1,own_new=0.501,z=0.255,old_mean=0.813
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=6,new=K,t_new=-1,own_new=0.437,z=0.212,old_mean=0.746
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=7,new=L,t_new=-1,own_new=0.382,z=0.291,old_mean=0.691
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=8,new=M,t_new=-1,own_new=0.306,z=0.295,old_mean=0.643
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=9,new=N,t_new=-1,own_new=0.317,z=0.200,old_mean=0.562
+CL,label=s1_ov0_noidf_prot_on,seed=1,phase=10,new=O,t_new=-1,own_new=0.438,z=0.128,old_mean=0.486
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=0,new=E,t_new=700,own_new=0.939,z=0.315,old_mean=0.864
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=1,new=F,t_new=3230,own_new=0.813,z=0.342,old_mean=0.795
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=2,new=G,t_new=-1,own_new=0.535,z=0.299,old_mean=0.776
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=3,new=H,t_new=-1,own_new=0.538,z=0.343,old_mean=0.821
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=4,new=I,t_new=-1,own_new=0.616,z=0.398,old_mean=0.820
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=5,new=J,t_new=-1,own_new=0.480,z=0.306,old_mean=0.788
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=6,new=K,t_new=-1,own_new=0.417,z=0.299,old_mean=0.724
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=7,new=L,t_new=-1,own_new=0.451,z=0.341,old_mean=0.677
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=8,new=M,t_new=-1,own_new=0.452,z=0.271,old_mean=0.587
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=9,new=N,t_new=-1,own_new=0.348,z=0.291,old_mean=0.588
+CL,label=s1_ov0_noidf_prot_on,seed=2,phase=10,new=O,t_new=-1,own_new=0.344,z=0.242,old_mean=0.464
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=0,new=E,t_new=660,own_new=0.956,z=0.268,old_mean=0.861
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=1,new=F,t_new=1650,own_new=0.882,z=0.307,old_mean=0.862
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=2,new=G,t_new=3210,own_new=0.800,z=0.349,old_mean=0.880
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=3,new=H,t_new=-1,own_new=0.538,z=0.308,old_mean=0.831
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=4,new=I,t_new=-1,own_new=0.506,z=0.131,old_mean=0.809
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=5,new=J,t_new=-1,own_new=0.585,z=0.214,old_mean=0.834
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=6,new=K,t_new=-1,own_new=0.388,z=0.361,old_mean=0.764
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=7,new=L,t_new=-1,own_new=0.439,z=0.176,old_mean=0.665
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=8,new=M,t_new=-1,own_new=0.478,z=0.233,old_mean=0.639
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=9,new=N,t_new=-1,own_new=0.286,z=0.140,old_mean=0.564
+CL,label=s1_ov0_noidf_prot_on,seed=3,phase=10,new=O,t_new=-1,own_new=0.377,z=0.232,old_mean=0.540
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=0,new=E,t_new=270,own_new=0.950,z=0.335,old_mean=0.921
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=1,new=F,t_new=2020,own_new=0.889,z=0.371,old_mean=0.893
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=2,new=G,t_new=-1,own_new=0.618,z=0.233,old_mean=0.773
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=3,new=H,t_new=-1,own_new=0.545,z=0.288,old_mean=0.763
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=4,new=I,t_new=-1,own_new=0.533,z=0.335,old_mean=0.704
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=5,new=J,t_new=-1,own_new=0.473,z=0.315,old_mean=0.664
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=6,new=K,t_new=-1,own_new=0.420,z=0.262,old_mean=0.627
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=7,new=L,t_new=-1,own_new=0.348,z=0.315,old_mean=0.577
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=8,new=M,t_new=-1,own_new=0.256,z=0.251,old_mean=0.556
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=9,new=N,t_new=-1,own_new=0.392,z=0.323,old_mean=0.516
+CL,label=s1_ov0_noidf_prot_on,seed=4,phase=10,new=O,t_new=-1,own_new=0.443,z=0.216,old_mean=0.471
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=0,new=E,t_new=-1,own_new=0.379,z=0.035,old_mean=0.442
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=1,new=F,t_new=-1,own_new=0.347,z=-0.004,old_mean=0.350
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=2,new=G,t_new=-1,own_new=0.342,z=0.031,old_mean=0.283
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=3,new=H,t_new=-1,own_new=0.343,z=0.000,old_mean=0.218
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=4,new=I,t_new=-1,own_new=0.329,z=0.024,old_mean=0.173
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=5,new=J,t_new=-1,own_new=0.248,z=0.010,old_mean=0.122
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=6,new=K,t_new=-1,own_new=0.255,z=-0.004,old_mean=0.093
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=7,new=L,t_new=-1,own_new=0.227,z=0.003,old_mean=0.067
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=8,new=M,t_new=-1,own_new=0.191,z=0.003,old_mean=0.057
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=9,new=N,t_new=-1,own_new=0.224,z=-0.000,old_mean=0.057
+CL,label=s1_ov0.5_noidf_prot_off,seed=1,phase=10,new=O,t_new=-1,own_new=0.158,z=0.007,old_mean=0.045
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=0,new=E,t_new=-1,own_new=0.366,z=0.014,old_mean=0.432
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=1,new=F,t_new=-1,own_new=0.344,z=-0.011,old_mean=0.315
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=2,new=G,t_new=-1,own_new=0.371,z=-0.021,old_mean=0.254
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=3,new=H,t_new=-1,own_new=0.355,z=-0.005,old_mean=0.207
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=4,new=I,t_new=-1,own_new=0.305,z=-0.005,old_mean=0.153
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=5,new=J,t_new=-1,own_new=0.218,z=-0.001,old_mean=0.115
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=6,new=K,t_new=-1,own_new=0.231,z=-0.005,old_mean=0.078
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=7,new=L,t_new=-1,own_new=0.230,z=0.007,old_mean=0.065
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=8,new=M,t_new=-1,own_new=0.187,z=0.000,old_mean=0.057
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=9,new=N,t_new=-1,own_new=0.179,z=-0.001,old_mean=0.045
+CL,label=s1_ov0.5_noidf_prot_off,seed=2,phase=10,new=O,t_new=-1,own_new=0.220,z=0.007,old_mean=0.041
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=0,new=E,t_new=-1,own_new=0.388,z=-0.006,old_mean=0.465
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=1,new=F,t_new=-1,own_new=0.366,z=0.012,old_mean=0.327
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=2,new=G,t_new=-1,own_new=0.370,z=-0.004,old_mean=0.243
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=3,new=H,t_new=-1,own_new=0.352,z=-0.001,old_mean=0.195
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=4,new=I,t_new=-1,own_new=0.293,z=-0.006,old_mean=0.133
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=5,new=J,t_new=-1,own_new=0.284,z=0.004,old_mean=0.095
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=6,new=K,t_new=-1,own_new=0.252,z=0.005,old_mean=0.076
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=7,new=L,t_new=-1,own_new=0.219,z=0.000,old_mean=0.063
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=8,new=M,t_new=-1,own_new=0.242,z=0.005,old_mean=0.049
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=9,new=N,t_new=-1,own_new=0.219,z=-0.027,old_mean=0.036
+CL,label=s1_ov0.5_noidf_prot_off,seed=3,phase=10,new=O,t_new=-1,own_new=0.231,z=0.001,old_mean=0.033
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=0,new=E,t_new=-1,own_new=0.364,z=0.042,old_mean=0.430
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=1,new=F,t_new=-1,own_new=0.365,z=-0.003,old_mean=0.348
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=2,new=G,t_new=-1,own_new=0.363,z=-0.015,old_mean=0.267
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=3,new=H,t_new=-1,own_new=0.350,z=-0.008,old_mean=0.215
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=4,new=I,t_new=-1,own_new=0.298,z=0.002,old_mean=0.158
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=5,new=J,t_new=-1,own_new=0.252,z=0.006,old_mean=0.112
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=6,new=K,t_new=-1,own_new=0.262,z=-0.008,old_mean=0.084
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=7,new=L,t_new=-1,own_new=0.257,z=0.000,old_mean=0.050
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=8,new=M,t_new=-1,own_new=0.216,z=0.006,old_mean=0.048
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=9,new=N,t_new=-1,own_new=0.187,z=0.010,old_mean=0.042
+CL,label=s1_ov0.5_noidf_prot_off,seed=4,phase=10,new=O,t_new=-1,own_new=0.202,z=-0.005,old_mean=0.045
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=0,new=E,t_new=-1,own_new=0.371,z=0.041,old_mean=0.447
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=1,new=F,t_new=-1,own_new=0.337,z=0.012,old_mean=0.351
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=2,new=G,t_new=-1,own_new=0.349,z=0.017,old_mean=0.258
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=3,new=H,t_new=-1,own_new=0.322,z=-0.010,old_mean=0.204
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=4,new=I,t_new=-1,own_new=0.297,z=0.011,old_mean=0.154
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=5,new=J,t_new=-1,own_new=0.249,z=-0.016,old_mean=0.103
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=6,new=K,t_new=-1,own_new=0.238,z=0.001,old_mean=0.073
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=7,new=L,t_new=-1,own_new=0.202,z=-0.004,old_mean=0.060
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=8,new=M,t_new=-1,own_new=0.150,z=0.013,old_mean=0.048
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=9,new=N,t_new=-1,own_new=0.175,z=0.003,old_mean=0.048
+CL,label=s1_ov0.5_noidf_prot_on,seed=1,phase=10,new=O,t_new=-1,own_new=0.141,z=0.002,old_mean=0.034
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=0,new=E,t_new=-1,own_new=0.336,z=0.011,old_mean=0.437
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=1,new=F,t_new=-1,own_new=0.337,z=-0.013,old_mean=0.304
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=2,new=G,t_new=-1,own_new=0.360,z=0.001,old_mean=0.252
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=3,new=H,t_new=-1,own_new=0.357,z=-0.001,old_mean=0.213
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=4,new=I,t_new=-1,own_new=0.266,z=-0.009,old_mean=0.150
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=5,new=J,t_new=-1,own_new=0.224,z=-0.009,old_mean=0.107
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=6,new=K,t_new=-1,own_new=0.226,z=-0.013,old_mean=0.074
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=7,new=L,t_new=-1,own_new=0.231,z=0.005,old_mean=0.059
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=8,new=M,t_new=-1,own_new=0.207,z=0.012,old_mean=0.052
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=9,new=N,t_new=-1,own_new=0.161,z=0.013,old_mean=0.037
+CL,label=s1_ov0.5_noidf_prot_on,seed=2,phase=10,new=O,t_new=-1,own_new=0.201,z=0.002,old_mean=0.033
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=0,new=E,t_new=-1,own_new=0.392,z=0.021,old_mean=0.452
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=1,new=F,t_new=-1,own_new=0.364,z=0.023,old_mean=0.339
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=2,new=G,t_new=-1,own_new=0.357,z=-0.007,old_mean=0.241
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=3,new=H,t_new=-1,own_new=0.344,z=0.000,old_mean=0.191
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=4,new=I,t_new=-1,own_new=0.292,z=0.003,old_mean=0.135
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=5,new=J,t_new=-1,own_new=0.270,z=0.004,old_mean=0.087
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=6,new=K,t_new=-1,own_new=0.249,z=0.003,old_mean=0.064
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=7,new=L,t_new=-1,own_new=0.202,z=-0.000,old_mean=0.064
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=8,new=M,t_new=-1,own_new=0.208,z=0.005,old_mean=0.045
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=9,new=N,t_new=-1,own_new=0.190,z=-0.013,old_mean=0.034
+CL,label=s1_ov0.5_noidf_prot_on,seed=3,phase=10,new=O,t_new=-1,own_new=0.205,z=-0.006,old_mean=0.026
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=0,new=E,t_new=-1,own_new=0.352,z=0.046,old_mean=0.426
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=1,new=F,t_new=-1,own_new=0.351,z=-0.017,old_mean=0.338
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=2,new=G,t_new=-1,own_new=0.348,z=-0.013,old_mean=0.259
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=3,new=H,t_new=-1,own_new=0.340,z=0.008,old_mean=0.204
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=4,new=I,t_new=-1,own_new=0.299,z=-0.007,old_mean=0.147
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=5,new=J,t_new=-1,own_new=0.241,z=0.001,old_mean=0.104
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=6,new=K,t_new=-1,own_new=0.253,z=-0.006,old_mean=0.077
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=7,new=L,t_new=-1,own_new=0.242,z=0.010,old_mean=0.046
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=8,new=M,t_new=-1,own_new=0.210,z=-0.003,old_mean=0.047
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=9,new=N,t_new=-1,own_new=0.136,z=0.004,old_mean=0.044
+CL,label=s1_ov0.5_noidf_prot_on,seed=4,phase=10,new=O,t_new=-1,own_new=0.197,z=-0.004,old_mean=0.037
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=0,new=E,t_new=230,own_new=0.919,z=0.318,old_mean=0.910
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=1,new=F,t_new=920,own_new=0.797,z=0.327,old_mean=0.807
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=2,new=G,t_new=340,own_new=0.590,z=0.009,old_mean=0.649
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=3,new=H,t_new=1580,own_new=0.511,z=0.131,old_mean=0.566
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=4,new=I,t_new=-1,own_new=0.553,z=-0.072,old_mean=0.406
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=5,new=J,t_new=-1,own_new=0.414,z=-0.197,old_mean=0.322
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=6,new=K,t_new=-1,own_new=0.372,z=-0.150,old_mean=0.228
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=7,new=L,t_new=-1,own_new=0.267,z=-0.171,old_mean=0.166
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=8,new=M,t_new=-1,own_new=0.265,z=-0.120,old_mean=0.137
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=9,new=N,t_new=-1,own_new=0.309,z=-0.081,old_mean=0.135
+CL,label=s1_ov0.5_idf_prot_off,seed=1,phase=10,new=O,t_new=-1,own_new=0.201,z=-0.095,old_mean=0.110
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=0,new=E,t_new=260,own_new=0.882,z=0.274,old_mean=0.876
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=1,new=F,t_new=650,own_new=0.758,z=0.053,old_mean=0.788
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=2,new=G,t_new=530,own_new=0.590,z=-0.012,old_mean=0.744
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=3,new=H,t_new=-1,own_new=0.575,z=-0.017,old_mean=0.614
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=4,new=I,t_new=-1,own_new=0.512,z=-0.078,old_mean=0.478
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=5,new=J,t_new=-1,own_new=0.411,z=-0.176,old_mean=0.362
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=6,new=K,t_new=-1,own_new=0.323,z=-0.161,old_mean=0.288
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=7,new=L,t_new=-1,own_new=0.354,z=-0.101,old_mean=0.220
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=8,new=M,t_new=-1,own_new=0.262,z=-0.147,old_mean=0.161
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=9,new=N,t_new=-1,own_new=0.282,z=-0.102,old_mean=0.143
+CL,label=s1_ov0.5_idf_prot_off,seed=2,phase=10,new=O,t_new=-1,own_new=0.262,z=-0.108,old_mean=0.102
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=0,new=E,t_new=230,own_new=0.901,z=0.280,old_mean=0.892
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=1,new=F,t_new=280,own_new=0.888,z=0.226,old_mean=0.858
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=2,new=G,t_new=960,own_new=0.657,z=0.140,old_mean=0.711
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=3,new=H,t_new=-1,own_new=0.527,z=0.064,old_mean=0.601
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=4,new=I,t_new=-1,own_new=0.536,z=-0.037,old_mean=0.468
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=5,new=J,t_new=-1,own_new=0.443,z=-0.128,old_mean=0.350
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=6,new=K,t_new=-1,own_new=0.349,z=-0.130,old_mean=0.259
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=7,new=L,t_new=-1,own_new=0.309,z=-0.096,old_mean=0.202
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=8,new=M,t_new=-1,own_new=0.276,z=-0.179,old_mean=0.155
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=9,new=N,t_new=-1,own_new=0.286,z=-0.145,old_mean=0.148
+CL,label=s1_ov0.5_idf_prot_off,seed=3,phase=10,new=O,t_new=-1,own_new=0.266,z=-0.090,old_mean=0.137
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=0,new=E,t_new=250,own_new=0.905,z=0.244,old_mean=0.884
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=1,new=F,t_new=1090,own_new=0.819,z=0.171,old_mean=0.849
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=2,new=G,t_new=1320,own_new=0.665,z=0.130,old_mean=0.747
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=3,new=H,t_new=-1,own_new=0.578,z=0.067,old_mean=0.625
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=4,new=I,t_new=-1,own_new=0.545,z=-0.109,old_mean=0.466
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=5,new=J,t_new=-1,own_new=0.406,z=-0.197,old_mean=0.348
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=6,new=K,t_new=-1,own_new=0.374,z=-0.146,old_mean=0.282
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=7,new=L,t_new=-1,own_new=0.351,z=-0.127,old_mean=0.206
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=8,new=M,t_new=-1,own_new=0.296,z=-0.167,old_mean=0.168
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=9,new=N,t_new=-1,own_new=0.235,z=-0.080,old_mean=0.153
+CL,label=s1_ov0.5_idf_prot_off,seed=4,phase=10,new=O,t_new=-1,own_new=0.282,z=-0.091,old_mean=0.126
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=0,new=E,t_new=250,own_new=0.912,z=0.360,old_mean=0.894
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=1,new=F,t_new=1660,own_new=0.719,z=0.248,old_mean=0.783
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=2,new=G,t_new=340,own_new=0.626,z=-0.002,old_mean=0.687
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=3,new=H,t_new=2470,own_new=0.546,z=0.015,old_mean=0.681
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=4,new=I,t_new=-1,own_new=0.599,z=0.023,old_mean=0.508
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=5,new=J,t_new=-1,own_new=0.479,z=-0.188,old_mean=0.395
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=6,new=K,t_new=-1,own_new=0.441,z=-0.244,old_mean=0.326
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=7,new=L,t_new=-1,own_new=0.365,z=-0.269,old_mean=0.242
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=8,new=M,t_new=-1,own_new=0.322,z=-0.187,old_mean=0.180
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=9,new=N,t_new=-1,own_new=0.324,z=-0.098,old_mean=0.163
+CL,label=s1_ov0.5_idf_prot_on,seed=1,phase=10,new=O,t_new=-1,own_new=0.241,z=-0.109,old_mean=0.132
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=0,new=E,t_new=270,own_new=0.900,z=0.195,old_mean=0.885
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=1,new=F,t_new=320,own_new=0.803,z=0.168,old_mean=0.829
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=2,new=G,t_new=1490,own_new=0.622,z=-0.131,old_mean=0.768
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=3,new=H,t_new=-1,own_new=0.617,z=-0.089,old_mean=0.665
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=4,new=I,t_new=-1,own_new=0.572,z=0.043,old_mean=0.580
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=5,new=J,t_new=-1,own_new=0.464,z=-0.271,old_mean=0.429
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=6,new=K,t_new=-1,own_new=0.410,z=-0.276,old_mean=0.304
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=7,new=L,t_new=-1,own_new=0.394,z=-0.258,old_mean=0.241
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=8,new=M,t_new=-1,own_new=0.302,z=-0.160,old_mean=0.215
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=9,new=N,t_new=-1,own_new=0.277,z=-0.152,old_mean=0.187
+CL,label=s1_ov0.5_idf_prot_on,seed=2,phase=10,new=O,t_new=-1,own_new=0.286,z=-0.094,old_mean=0.141
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=0,new=E,t_new=220,own_new=0.888,z=0.229,old_mean=0.898
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=1,new=F,t_new=280,own_new=0.862,z=0.115,old_mean=0.884
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=2,new=G,t_new=-1,own_new=0.563,z=0.055,old_mean=0.694
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=3,new=H,t_new=-1,own_new=0.581,z=0.071,old_mean=0.690
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=4,new=I,t_new=-1,own_new=0.573,z=0.032,old_mean=0.556
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=5,new=J,t_new=-1,own_new=0.492,z=-0.155,old_mean=0.428
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=6,new=K,t_new=-1,own_new=0.437,z=-0.266,old_mean=0.316
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=7,new=L,t_new=-1,own_new=0.370,z=-0.176,old_mean=0.267
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=8,new=M,t_new=-1,own_new=0.325,z=-0.179,old_mean=0.218
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=9,new=N,t_new=-1,own_new=0.290,z=-0.141,old_mean=0.170
+CL,label=s1_ov0.5_idf_prot_on,seed=3,phase=10,new=O,t_new=-1,own_new=0.305,z=-0.094,old_mean=0.192
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=0,new=E,t_new=280,own_new=0.896,z=0.201,old_mean=0.884
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=1,new=F,t_new=250,own_new=0.838,z=0.202,old_mean=0.872
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=2,new=G,t_new=-1,own_new=0.551,z=-0.015,old_mean=0.706
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=3,new=H,t_new=1280,own_new=0.592,z=0.099,old_mean=0.665
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=4,new=I,t_new=-1,own_new=0.571,z=-0.066,old_mean=0.560
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=5,new=J,t_new=-1,own_new=0.502,z=-0.212,old_mean=0.420
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=6,new=K,t_new=-1,own_new=0.441,z=-0.204,old_mean=0.321
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=7,new=L,t_new=-1,own_new=0.425,z=-0.240,old_mean=0.218
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=8,new=M,t_new=-1,own_new=0.362,z=-0.214,old_mean=0.227
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=9,new=N,t_new=-1,own_new=0.270,z=-0.148,old_mean=0.193
+CL,label=s1_ov0.5_idf_prot_on,seed=4,phase=10,new=O,t_new=-1,own_new=0.289,z=-0.054,old_mean=0.146
+</script>
+<script type="text/plain" id="data-abl">
+RESULT,label=ov0_full,seed=1,own_d=0.927,t1_d=2020,t3_d=20,probe_d=-0.302,novel_d=-2.000,auc_ref=0.899
+RESULT,label=ov0_full,seed=2,own_d=0.940,t1_d=1920,t3_d=20,probe_d=-0.140,novel_d=-2.000,auc_ref=0.916
+RESULT,label=ov0_full,seed=3,own_d=0.947,t1_d=1900,t3_d=20,probe_d=-0.237,novel_d=-2.000,auc_ref=0.913
+RESULT,label=ov0_full,seed=4,own_d=0.949,t1_d=1890,t3_d=40,probe_d=-0.308,novel_d=-2.000,auc_ref=0.893
+RESULT,label=ov0_full,seed=5,own_d=0.943,t1_d=2020,t3_d=20,probe_d=-0.229,novel_d=-2.000,auc_ref=0.897
+RESULT,label=ov0_full,seed=6,own_d=0.934,t1_d=1820,t3_d=20,probe_d=-0.209,novel_d=-2.000,auc_ref=0.907
+RESULT,label=ov0_full,seed=7,own_d=0.939,t1_d=1840,t3_d=30,probe_d=-0.173,novel_d=-2.000,auc_ref=0.917
+RESULT,label=ov0_full,seed=8,own_d=0.931,t1_d=1630,t3_d=20,probe_d=-0.348,novel_d=-2.000,auc_ref=0.905
+RESULT,label=ov0_no_budget,seed=1,own_d=0.693,t1_d=3210,t3_d=40,probe_d=-0.139,novel_d=-2.000,auc_ref=0.854
+RESULT,label=ov0_no_budget,seed=2,own_d=0.682,t1_d=3610,t3_d=220,probe_d=0.062,novel_d=-2.000,auc_ref=0.871
+RESULT,label=ov0_no_budget,seed=3,own_d=0.689,t1_d=3020,t3_d=40,probe_d=-0.190,novel_d=-2.000,auc_ref=0.835
+RESULT,label=ov0_no_budget,seed=4,own_d=0.726,t1_d=3410,t3_d=210,probe_d=-0.205,novel_d=-2.000,auc_ref=0.838
+RESULT,label=ov0_no_budget,seed=5,own_d=0.709,t1_d=3430,t3_d=90,probe_d=-0.098,novel_d=-2.000,auc_ref=0.837
+RESULT,label=ov0_no_budget,seed=6,own_d=0.709,t1_d=3410,t3_d=30,probe_d=-0.005,novel_d=-2.000,auc_ref=0.861
+RESULT,label=ov0_no_budget,seed=7,own_d=0.739,t1_d=3210,t3_d=210,probe_d=-0.235,novel_d=-2.000,auc_ref=0.879
+RESULT,label=ov0_no_budget,seed=8,own_d=0.697,t1_d=3610,t3_d=210,probe_d=-0.266,novel_d=-2.000,auc_ref=0.882
+RESULT,label=ov0_no_homeostasis,seed=1,own_d=0.932,t1_d=1710,t3_d=20,probe_d=-0.432,novel_d=-2.000,auc_ref=0.962
+RESULT,label=ov0_no_homeostasis,seed=2,own_d=0.941,t1_d=1920,t3_d=20,probe_d=0.026,novel_d=-2.000,auc_ref=0.955
+RESULT,label=ov0_no_homeostasis,seed=3,own_d=0.951,t1_d=1900,t3_d=20,probe_d=-0.151,novel_d=-2.000,auc_ref=0.965
+RESULT,label=ov0_no_homeostasis,seed=4,own_d=0.951,t1_d=2070,t3_d=40,probe_d=-0.271,novel_d=-2.000,auc_ref=0.954
+RESULT,label=ov0_no_homeostasis,seed=5,own_d=0.948,t1_d=2020,t3_d=30,probe_d=-0.151,novel_d=-2.000,auc_ref=0.968
+RESULT,label=ov0_no_homeostasis,seed=6,own_d=0.945,t1_d=1820,t3_d=20,probe_d=-0.234,novel_d=-2.000,auc_ref=0.965
+RESULT,label=ov0_no_homeostasis,seed=7,own_d=0.943,t1_d=1820,t3_d=40,probe_d=-0.078,novel_d=-2.000,auc_ref=0.967
+RESULT,label=ov0_no_homeostasis,seed=8,own_d=0.938,t1_d=1620,t3_d=10,probe_d=-0.245,novel_d=-2.000,auc_ref=0.962
+RESULT,label=ov0_no_pool,seed=1,own_d=0.929,t1_d=2020,t3_d=2820,probe_d=-0.375,novel_d=-2.000,auc_ref=0.190
+RESULT,label=ov0_no_pool,seed=2,own_d=0.938,t1_d=1920,t3_d=1920,probe_d=-0.103,novel_d=-2.000,auc_ref=0.222
+RESULT,label=ov0_no_pool,seed=3,own_d=0.948,t1_d=1900,t3_d=1620,probe_d=-0.198,novel_d=-2.000,auc_ref=0.142
+RESULT,label=ov0_no_pool,seed=4,own_d=0.948,t1_d=1890,t3_d=2630,probe_d=-0.338,novel_d=-2.000,auc_ref=0.141
+RESULT,label=ov0_no_pool,seed=5,own_d=0.943,t1_d=2020,t3_d=1810,probe_d=-0.203,novel_d=-2.000,auc_ref=0.179
+RESULT,label=ov0_no_pool,seed=6,own_d=0.934,t1_d=1820,t3_d=1890,probe_d=-0.232,novel_d=-2.000,auc_ref=0.160
+RESULT,label=ov0_no_pool,seed=7,own_d=0.938,t1_d=1840,t3_d=1640,probe_d=-0.184,novel_d=-2.000,auc_ref=0.211
+RESULT,label=ov0_no_pool,seed=8,own_d=0.934,t1_d=1640,t3_d=1490,probe_d=-0.291,novel_d=-2.000,auc_ref=0.145
+RESULT,label=ov0_no_protection,seed=1,own_d=0.926,t1_d=2020,t3_d=20,probe_d=-0.278,novel_d=-2.000,auc_ref=0.894
+RESULT,label=ov0_no_protection,seed=2,own_d=0.938,t1_d=1920,t3_d=20,probe_d=-0.068,novel_d=-2.000,auc_ref=0.902
+RESULT,label=ov0_no_protection,seed=3,own_d=0.950,t1_d=1900,t3_d=20,probe_d=-0.131,novel_d=-2.000,auc_ref=0.895
+RESULT,label=ov0_no_protection,seed=4,own_d=0.949,t1_d=1890,t3_d=40,probe_d=-0.235,novel_d=-2.000,auc_ref=0.874
+RESULT,label=ov0_no_protection,seed=5,own_d=0.943,t1_d=2020,t3_d=20,probe_d=-0.096,novel_d=-2.000,auc_ref=0.870
+RESULT,label=ov0_no_protection,seed=6,own_d=0.935,t1_d=1820,t3_d=20,probe_d=-0.102,novel_d=-2.000,auc_ref=0.882
+RESULT,label=ov0_no_protection,seed=7,own_d=0.941,t1_d=1840,t3_d=40,probe_d=-0.084,novel_d=-2.000,auc_ref=0.900
+RESULT,label=ov0_no_protection,seed=8,own_d=0.935,t1_d=1640,t3_d=20,probe_d=-0.229,novel_d=-2.000,auc_ref=0.883
+RESULT,label=ov0_no_shadow,seed=1,own_d=0.929,t1_d=2020,t3_d=210,probe_d=0.474,novel_d=-2.000,auc_ref=0.670
+RESULT,label=ov0_no_shadow,seed=2,own_d=0.938,t1_d=1920,t3_d=210,probe_d=0.568,novel_d=-2.000,auc_ref=0.681
+RESULT,label=ov0_no_shadow,seed=3,own_d=0.947,t1_d=1900,t3_d=210,probe_d=0.526,novel_d=-2.000,auc_ref=0.642
+RESULT,label=ov0_no_shadow,seed=4,own_d=0.946,t1_d=1890,t3_d=210,probe_d=0.489,novel_d=-2.000,auc_ref=0.668
+RESULT,label=ov0_no_shadow,seed=5,own_d=0.940,t1_d=2020,t3_d=210,probe_d=0.585,novel_d=-2.000,auc_ref=0.709
+RESULT,label=ov0_no_shadow,seed=6,own_d=0.934,t1_d=1820,t3_d=230,probe_d=0.519,novel_d=-2.000,auc_ref=0.643
+RESULT,label=ov0_no_shadow,seed=7,own_d=0.935,t1_d=1840,t3_d=220,probe_d=0.480,novel_d=-2.000,auc_ref=0.624
+RESULT,label=ov0_no_shadow,seed=8,own_d=0.933,t1_d=1640,t3_d=210,probe_d=0.455,novel_d=-2.000,auc_ref=0.599
+RESULT,label=ov0_plus_idf,seed=1,own_d=0.930,t1_d=2020,t3_d=20,probe_d=-0.143,novel_d=-2.000,auc_ref=0.901
+RESULT,label=ov0_plus_idf,seed=2,own_d=0.939,t1_d=1940,t3_d=20,probe_d=0.039,novel_d=-2.000,auc_ref=0.910
+RESULT,label=ov0_plus_idf,seed=3,own_d=0.943,t1_d=1900,t3_d=20,probe_d=-0.104,novel_d=-2.000,auc_ref=0.906
+RESULT,label=ov0_plus_idf,seed=4,own_d=0.942,t1_d=1890,t3_d=50,probe_d=-0.027,novel_d=-2.000,auc_ref=0.894
+RESULT,label=ov0_plus_idf,seed=5,own_d=0.941,t1_d=2020,t3_d=20,probe_d=-0.068,novel_d=-2.000,auc_ref=0.891
+RESULT,label=ov0_plus_idf,seed=6,own_d=0.936,t1_d=1820,t3_d=20,probe_d=0.024,novel_d=-2.000,auc_ref=0.893
+RESULT,label=ov0_plus_idf,seed=7,own_d=0.935,t1_d=1840,t3_d=40,probe_d=0.083,novel_d=-2.000,auc_ref=0.890
+RESULT,label=ov0_plus_idf,seed=8,own_d=0.932,t1_d=1650,t3_d=20,probe_d=-0.064,novel_d=-2.000,auc_ref=0.891
+RESULT,label=ov0.5_full,seed=1,own_d=0.576,t1_d=4030,t3_d=1830,probe_d=0.040,novel_d=0.250,auc_ref=0.772
+RESULT,label=ov0.5_full,seed=2,own_d=0.568,t1_d=3830,t3_d=2160,probe_d=0.086,novel_d=0.234,auc_ref=0.809
+RESULT,label=ov0.5_full,seed=3,own_d=0.546,t1_d=4220,t3_d=960,probe_d=-0.016,novel_d=0.224,auc_ref=0.803
+RESULT,label=ov0.5_full,seed=4,own_d=0.560,t1_d=3900,t3_d=420,probe_d=-0.022,novel_d=0.205,auc_ref=0.810
+RESULT,label=ov0.5_full,seed=5,own_d=0.542,t1_d=3810,t3_d=890,probe_d=0.045,novel_d=0.233,auc_ref=0.841
+RESULT,label=ov0.5_full,seed=6,own_d=0.544,t1_d=3810,t3_d=300,probe_d=0.005,novel_d=0.217,auc_ref=0.841
+RESULT,label=ov0.5_full,seed=7,own_d=0.542,t1_d=3710,t3_d=470,probe_d=0.065,novel_d=0.210,auc_ref=0.806
+RESULT,label=ov0.5_full,seed=8,own_d=0.551,t1_d=3910,t3_d=2040,probe_d=-0.039,novel_d=0.187,auc_ref=0.795
+RESULT,label=ov0.5_no_budget,seed=1,own_d=0.047,t1_d=4610,t3_d=210,probe_d=0.035,novel_d=0.053,auc_ref=0.974
+RESULT,label=ov0.5_no_budget,seed=2,own_d=0.042,t1_d=4220,t3_d=210,probe_d=0.031,novel_d=0.050,auc_ref=0.973
+RESULT,label=ov0.5_no_budget,seed=3,own_d=0.045,t1_d=4210,t3_d=220,probe_d=0.030,novel_d=0.049,auc_ref=0.976
+RESULT,label=ov0.5_no_budget,seed=4,own_d=0.039,t1_d=4420,t3_d=40,probe_d=0.029,novel_d=0.042,auc_ref=0.980
+RESULT,label=ov0.5_no_budget,seed=5,own_d=0.042,t1_d=4430,t3_d=210,probe_d=0.022,novel_d=0.038,auc_ref=0.975
+RESULT,label=ov0.5_no_budget,seed=6,own_d=0.037,t1_d=4410,t3_d=90,probe_d=0.024,novel_d=0.047,auc_ref=0.976
+RESULT,label=ov0.5_no_budget,seed=7,own_d=0.038,t1_d=4010,t3_d=30,probe_d=0.034,novel_d=0.047,auc_ref=0.976
+RESULT,label=ov0.5_no_budget,seed=8,own_d=0.043,t1_d=4610,t3_d=210,probe_d=0.027,novel_d=0.050,auc_ref=0.974
+RESULT,label=ov0.5_no_homeostasis,seed=1,own_d=0.580,t1_d=4030,t3_d=270,probe_d=-0.040,novel_d=0.232,auc_ref=0.868
+RESULT,label=ov0.5_no_homeostasis,seed=2,own_d=0.594,t1_d=4040,t3_d=290,probe_d=0.045,novel_d=0.269,auc_ref=0.877
+RESULT,label=ov0.5_no_homeostasis,seed=3,own_d=0.568,t1_d=3560,t3_d=220,probe_d=-0.042,novel_d=0.268,auc_ref=0.880
+RESULT,label=ov0.5_no_homeostasis,seed=4,own_d=0.571,t1_d=4060,t3_d=250,probe_d=-0.013,novel_d=0.212,auc_ref=0.875
+RESULT,label=ov0.5_no_homeostasis,seed=5,own_d=0.554,t1_d=4040,t3_d=290,probe_d=0.025,novel_d=0.249,auc_ref=0.875
+RESULT,label=ov0.5_no_homeostasis,seed=6,own_d=0.575,t1_d=4410,t3_d=270,probe_d=-0.029,novel_d=0.253,auc_ref=0.863
+RESULT,label=ov0.5_no_homeostasis,seed=7,own_d=0.571,t1_d=3850,t3_d=290,probe_d=0.018,novel_d=0.251,auc_ref=0.882
+RESULT,label=ov0.5_no_homeostasis,seed=8,own_d=0.561,t1_d=3850,t3_d=240,probe_d=-0.095,novel_d=0.229,auc_ref=0.899
+RESULT,label=ov0.5_no_pool,seed=1,own_d=0.577,t1_d=4030,t3_d=-1,probe_d=0.047,novel_d=0.233,auc_ref=0.660
+RESULT,label=ov0.5_no_pool,seed=2,own_d=0.568,t1_d=3720,t3_d=-1,probe_d=0.074,novel_d=0.235,auc_ref=0.659
+RESULT,label=ov0.5_no_pool,seed=3,own_d=0.546,t1_d=3860,t3_d=-1,probe_d=-0.023,novel_d=0.202,auc_ref=0.617
+RESULT,label=ov0.5_no_pool,seed=4,own_d=0.550,t1_d=3900,t3_d=-1,probe_d=-0.015,novel_d=0.183,auc_ref=0.650
+RESULT,label=ov0.5_no_pool,seed=5,own_d=0.541,t1_d=3810,t3_d=-1,probe_d=0.043,novel_d=0.223,auc_ref=0.662
+RESULT,label=ov0.5_no_pool,seed=6,own_d=0.557,t1_d=4450,t3_d=-1,probe_d=0.030,novel_d=0.232,auc_ref=0.658
+RESULT,label=ov0.5_no_pool,seed=7,own_d=0.540,t1_d=3710,t3_d=-1,probe_d=0.041,novel_d=0.218,auc_ref=0.653
+RESULT,label=ov0.5_no_pool,seed=8,own_d=0.551,t1_d=3910,t3_d=-1,probe_d=-0.039,novel_d=0.193,auc_ref=0.643
+RESULT,label=ov0.5_no_protection,seed=1,own_d=0.569,t1_d=4000,t3_d=1210,probe_d=0.057,novel_d=0.237,auc_ref=0.782
+RESULT,label=ov0.5_no_protection,seed=2,own_d=0.569,t1_d=3840,t3_d=2040,probe_d=0.091,novel_d=0.206,auc_ref=0.810
+RESULT,label=ov0.5_no_protection,seed=3,own_d=0.544,t1_d=3440,t3_d=270,probe_d=-0.028,novel_d=0.204,auc_ref=0.783
+RESULT,label=ov0.5_no_protection,seed=4,own_d=0.553,t1_d=3950,t3_d=420,probe_d=0.018,novel_d=0.206,auc_ref=0.799
+RESULT,label=ov0.5_no_protection,seed=5,own_d=0.539,t1_d=3830,t3_d=1060,probe_d=0.087,novel_d=0.213,auc_ref=0.825
+RESULT,label=ov0.5_no_protection,seed=6,own_d=0.551,t1_d=3810,t3_d=290,probe_d=0.017,novel_d=0.236,auc_ref=0.834
+RESULT,label=ov0.5_no_protection,seed=7,own_d=0.545,t1_d=3660,t3_d=460,probe_d=0.081,novel_d=0.215,auc_ref=0.797
+RESULT,label=ov0.5_no_protection,seed=8,own_d=0.555,t1_d=3920,t3_d=2050,probe_d=-0.012,novel_d=0.165,auc_ref=0.787
+RESULT,label=ov0.5_no_shadow,seed=1,own_d=0.581,t1_d=4030,t3_d=290,probe_d=0.380,novel_d=0.236,auc_ref=0.874
+RESULT,label=ov0.5_no_shadow,seed=2,own_d=0.571,t1_d=3770,t3_d=450,probe_d=0.344,novel_d=0.205,auc_ref=0.864
+RESULT,label=ov0.5_no_shadow,seed=3,own_d=0.550,t1_d=3870,t3_d=640,probe_d=0.355,novel_d=0.209,auc_ref=0.856
+RESULT,label=ov0.5_no_shadow,seed=4,own_d=0.556,t1_d=3940,t3_d=420,probe_d=0.303,novel_d=0.179,auc_ref=0.840
+RESULT,label=ov0.5_no_shadow,seed=5,own_d=0.542,t1_d=3810,t3_d=450,probe_d=0.328,novel_d=0.220,auc_ref=0.856
+RESULT,label=ov0.5_no_shadow,seed=6,own_d=0.555,t1_d=4440,t3_d=320,probe_d=0.286,novel_d=0.239,auc_ref=0.875
+RESULT,label=ov0.5_no_shadow,seed=7,own_d=0.537,t1_d=3690,t3_d=440,probe_d=0.362,novel_d=0.208,auc_ref=0.846
+RESULT,label=ov0.5_no_shadow,seed=8,own_d=0.548,t1_d=3920,t3_d=370,probe_d=0.267,novel_d=0.177,auc_ref=0.844
+RESULT,label=ov0.5_plus_idf,seed=1,own_d=0.708,t1_d=3940,t3_d=60,probe_d=0.497,novel_d=0.338,auc_ref=0.763
+RESULT,label=ov0.5_plus_idf,seed=2,own_d=0.699,t1_d=3710,t3_d=40,probe_d=0.551,novel_d=0.354,auc_ref=0.802
+RESULT,label=ov0.5_plus_idf,seed=3,own_d=0.698,t1_d=3440,t3_d=30,probe_d=0.575,novel_d=0.413,auc_ref=0.831
+RESULT,label=ov0.5_plus_idf,seed=4,own_d=0.694,t1_d=3480,t3_d=20,probe_d=0.572,novel_d=0.324,auc_ref=0.792
+RESULT,label=ov0.5_plus_idf,seed=5,own_d=0.698,t1_d=3700,t3_d=50,probe_d=0.632,novel_d=0.380,auc_ref=0.827
+RESULT,label=ov0.5_plus_idf,seed=6,own_d=0.693,t1_d=3610,t3_d=40,probe_d=0.520,novel_d=0.318,auc_ref=0.807
+RESULT,label=ov0.5_plus_idf,seed=7,own_d=0.685,t1_d=3620,t3_d=30,probe_d=0.600,novel_d=0.358,auc_ref=0.812
+RESULT,label=ov0.5_plus_idf,seed=8,own_d=0.681,t1_d=3830,t3_d=10,probe_d=0.577,novel_d=0.322,auc_ref=0.824
+</script>
+
+<script>
+"use strict";
+/* ---- data -------------------------------------------------------------- */
+/* Each data block holds lines "TAG,key=value,key=value,..." (scripts/make_viz.sh). */
+function parse(id) {
+  const node = document.getElementById(id);
+  if (!node) return [];
+  return node.textContent.trim().split("\n").filter(Boolean).map(line => {
+    const o = {};
+    for (const kv of line.split(",").slice(1)) {
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i), v = kv.slice(i + 1);
+      o[k] = v !== "" && !isNaN(+v) ? +v : v;
+    }
+    return o;
+  });
+}
+const RET = parse("data-ret"), CLP = parse("data-clp"), CL1 = parse("data-cl1"), ABL = parse("data-abl");
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN;
+const sd = a => { const m = mean(a); return a.length ? Math.sqrt(mean(a.map(x => (x - m) ** 2))) : NaN; };
+const fmt = (x, d = 2) => Number.isFinite(x) ? x.toFixed(d) : "–";
+const fmt0 = x => Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "–";
+
+const MEM = [
+  { key: "pool", name: "pool", color: "--pool" },
+  { key: "delete", name: "delete", color: "--delete" },
+  { key: "cap2048", name: "pool, cap 2048", color: "--cap" },
+];
+const OV = [{ key: "0", name: "overlap 0", id: "0" }, { key: "0.5", name: "overlap 0.5", id: "05" }];
+const PATS = ["A", "H", "M"];
+
+/* ---- drawing helpers --------------------------------------------------- */
+const NS = "http://www.w3.org/2000/svg";
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function text(parent, x, y, s, cls, anchor = "start", dy = "0.35em") {
+  const t = el("text", { x, y, class: cls, "text-anchor": anchor, dy }, parent);
+  t.textContent = s; // labels are data: always textContent, never innerHTML
+  return t;
+}
+/* Bar path: 4px rounded data end, square at the baseline. dir: "up" or "right". */
+function barPath(x, y, w, h, dir) {
+  const r = Math.min(4, dir === "up" ? w / 2 : h / 2, dir === "up" ? h : w);
+  if (r <= 0 || w <= 0 || h <= 0) return `M${x},${y}h${Math.max(w, 0)}v${Math.max(h, 0)}h${-Math.max(w, 0)}Z`;
+  if (dir === "up")
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+}
+
+/* One tooltip for the page. rows: [{value, name, color, line}] */
+const tip = document.getElementById("tip");
+function showTip(evt, head, rows, anchorEl) {
+  tip.replaceChildren();
+  const h = document.createElement("div"); h.className = "t-head"; h.textContent = head; tip.appendChild(h);
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "t-row";
+    if (r.color) {
+      const k = document.createElement("span"); k.className = "key-line"; k.style.background = r.color; row.appendChild(k);
+    }
+    const v = document.createElement("span"); v.className = "t-val"; v.textContent = r.value; row.appendChild(v);
+    if (r.name) { const n = document.createElement("span"); n.className = "t-name"; n.textContent = r.name; row.appendChild(n); }
+    tip.appendChild(row);
+  }
+  tip.style.display = "block";
+  let x, y;
+  if (evt && evt.clientX !== undefined && evt.type !== "focus") { x = evt.clientX; y = evt.clientY; }
+  else { const b = anchorEl.getBoundingClientRect(); x = b.right; y = b.top; }
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - tw - 8, x + 14) + "px";
+  tip.style.top = Math.max(8, Math.min(window.innerHeight - th - 8, y - th - 10)) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function hoverable(node, head, rows) {
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("class", (node.getAttribute("class") || "") + " mark");
+  node.setAttribute("aria-label", head + ": " + rows.map(r => (r.name ? r.name + " " : "") + r.value).join(", "));
+  const show = e => showTip(e, head, rows, node);
+  node.addEventListener("pointermove", show);
+  node.addEventListener("focus", show);
+  node.addEventListener("pointerleave", hideTip);
+  node.addEventListener("blur", hideTip);
+}
+function legend(id, items, kind) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  for (const it of items) {
+    const s = document.createElement("span");
+    const k = document.createElement("span");
+    k.className = kind === "line" ? "key-line" : "key-rect";
+    k.style.background = css(it.color);
+    const t = document.createElement("span"); t.textContent = it.name;
+    s.append(k, t); box.appendChild(s);
+  }
+}
+function table(id, head, rows) {
+  const t = document.createElement("table");
+  const tr = document.createElement("tr");
+  for (const h of head) { const th = document.createElement("th"); th.textContent = h; tr.appendChild(th); }
+  t.appendChild(tr);
+  for (const r of rows) {
+    const tr2 = document.createElement("tr");
+    for (const c of r) { const td = document.createElement("td"); td.textContent = c; tr2.appendChild(td); }
+    t.appendChild(tr2);
+  }
+  document.getElementById(id).replaceChildren(t);
+}
+function svgFor(id, height) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  const w = Math.max(240, box.clientWidth);
+  const svg = el("svg", { width: w, height, role: "img" }, box);
+  return { svg, w };
+}
+
+/* Grouped columns. groups: names on x; series: [{name, color}];
+ * get(g, s) -> {v, tip: [rows]}; ref: {y, label} dashed reference line. */
+function columns(id, { groups, series, get, yMax, yTicks, yFmt, ref, height = 220 }) {
+  const { svg, w } = svgFor(id, height);
+  const m = { l: 40, r: ref ? 92 : 8, t: 10, b: 26 };
+  const pw = w - m.l - m.r, ph = height - m.t - m.b;
+  const y = v => m.t + ph - (Math.min(v, yMax) / yMax) * ph;
+  for (const t of yTicks) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(t), y2: y(t), stroke: css(t === 0 ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, m.l - 6, y(t), yFmt(t), "tick", "end");
+  }
+  const band = pw / groups.length, gap = 2;
+  const bw = Math.min(24, (band * 0.7 - gap * (series.length - 1)) / series.length);
+  const total = bw * series.length + gap * (series.length - 1);
+  groups.forEach((g, gi) => {
+    const x0 = m.l + gi * band + (band - total) / 2;
+    series.forEach((s, si) => {
+      const d = get(g, s);
+      if (!d || !Number.isFinite(d.v)) return;
+      const x = x0 + si * (bw + gap), top = y(d.v);
+      const p = el("path", { d: barPath(x, top, bw, m.t + ph - top, "up"), fill: css(s.color) }, svg);
+      // invisible, larger hit target than the painted bar
+      const hit = el("rect", { x: x - gap / 2, y: m.t, width: bw + gap, height: ph, fill: "transparent" }, svg);
+      hoverable(hit, `${g} · ${s.name}`, d.tip);
+      hit.addEventListener("pointerenter", () => p.style.filter = "brightness(1.15)");
+      hit.addEventListener("pointerleave", () => p.style.filter = "");
+    });
+    text(svg, m.l + gi * band + band / 2, height - 10, g, "tick", "middle");
+  });
+  if (ref) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(ref.y), y2: y(ref.y), stroke: css("--ink2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    text(svg, m.l + pw + 6, y(ref.y) - 7, ref.label[0], "tick");
+    text(svg, m.l + pw + 6, y(ref.y) + 7, ref.label[1], "tick");
+  }
+}
+
+/* Horizontal bars, one per row. rows: [{label, v, color, note, tip}]; log scale optional. */
+function hbars(id, { rows, domain, ticks, tickFmt, valFmt, log = false, labelW = 120, rowH = 30 }) {
+  const height = rows.length * rowH + 28;
+  const { svg, w } = svgFor(id, height);
+  const m = { l: labelW, r: 44, t: 4, b: 22 };
+  const pw = w - m.l - m.r;
+  const sx = log ? v => (Math.log10(v) - Math.log10(domain[0])) / (Math.log10(domain[1]) - Math.log10(domain[0]))
+                 : v => (v - domain[0]) / (domain[1] - domain[0]);
+  const x = v => m.l + Math.max(0, Math.min(1, sx(v))) * pw;
+  const yb = m.t + rows.length * rowH;
+  for (const t of ticks) {
+    el("line", { x1: x(t), x2: x(t), y1: m.t, y2: yb, stroke: css(t === domain[0] ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, x(t), yb + 12, tickFmt(t), "tick", "middle");
+  }
+  rows.forEach((r, i) => {
+    const cy = m.t + i * rowH + rowH / 2;
+    text(svg, m.l - 8, cy, r.label, "tick", "end");
+    if (Number.isFinite(r.v)) {
+      const bh = Math.min(18, rowH - 8), x1 = x(r.v);
+      el("path", { d: barPath(m.l, cy - bh / 2, Math.max(x1 - m.l, 1), bh, "right"), fill: css(r.color) }, svg);
+      text(svg, x1 + 6, cy, valFmt(r.v), "vlabel");
+    } else if (r.note) {
+      text(svg, m.l + 6, cy, r.note, "note-txt");
+    }
+    const hit = el("rect", { x: 0, y: cy - rowH / 2, width: w, height: rowH, fill: "transparent" }, svg);
+    hoverable(hit, r.label, r.tip);
+  });
+}
+
+/* Line chart with a crosshair that snaps to the nearest x. series: [{name, color, values}] */
+function lines(id, { xs, series, yMax, yTicks, yFmt, height = 210, tipRows }) {
+  const { svg, w } = svgFor(id, height);
+  const m = { l: 44, r: 10, t: 10, b: 24 };
+  const pw = w - m.l - m.r, ph = height - m.t - m.b;
+  const x = i => m.l + (xs.length === 1 ? pw / 2 : (i / (xs.length - 1)) * pw);
+  const y = v => m.t + ph - (v / yMax) * ph;
+  for (const t of yTicks) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: y(t), y2: y(t), stroke: css(t === 0 ? "--axis" : "--grid"), "stroke-width": 1 }, svg);
+    text(svg, m.l - 6, y(t), yFmt(t), "tick", "end");
+  }
+  xs.forEach((s, i) => text(svg, x(i), height - 10, s, "tick", "middle"));
+  for (const s of series) {
+    const pts = s.values.map((v, i) => Number.isFinite(v) ? [x(i), y(v)] : null).filter(Boolean);
+    el("polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", stroke: css(s.color),
+      "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    for (const p of pts) el("circle", { cx: p[0], cy: p[1], r: 4, fill: css(s.color), stroke: css("--surface"), "stroke-width": 2 }, svg);
+  }
+  const hair = el("line", { y1: m.t, y2: m.t + ph, stroke: css("--ink2"), "stroke-width": 1, visibility: "hidden" }, svg);
+  const overlay = el("rect", { x: m.l - 10, y: m.t, width: pw + 20, height: ph, fill: "transparent", tabindex: 0,
+    "aria-label": "Use left and right arrow keys to read values" }, svg);
+  overlay.setAttribute("class", "mark");
+  let cur = 0;
+  const show = (i, evt) => {
+    cur = i;
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
+    showTip(evt, xs[i], tipRows(i), overlay);
+  };
+  overlay.addEventListener("pointermove", e => {
+    const b = svg.getBoundingClientRect();
+    const px = e.clientX - b.left;
+    const i = Math.max(0, Math.min(xs.length - 1, Math.round((px - m.l) / pw * (xs.length - 1))));
+    show(i, e);
+  });
+  overlay.addEventListener("focus", () => show(cur, null));
+  overlay.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight") { show(Math.min(xs.length - 1, cur + 1), null); e.preventDefault(); }
+    if (e.key === "ArrowLeft") { show(Math.max(0, cur - 1), null); e.preventDefault(); }
+  });
+  const off = () => { hideTip(); hair.setAttribute("visibility", "hidden"); };
+  overlay.addEventListener("pointerleave", off);
+  overlay.addEventListener("blur", off);
+}
+
+/* Heat grid: rows x cols, value 0..4 -> --heat0..4. */
+function heat(id, { rows, cols, get }) {
+  const rowH = 26, labelW = 170;
+  const height = rows.length * rowH + 24;
+  const { svg, w } = svgFor(id, height);
+  const cw = (w - labelW) / cols.length;
+  rows.forEach((r, ri) => {
+    const y = ri * rowH;
+    text(svg, labelW - 10, y + rowH / 2, r.name, "tick", "end");
+    cols.forEach((c, ci) => {
+      const d = get(r, ci);
+      const cell = el("rect", { x: labelW + ci * cw + 1, y: y + 1, width: cw - 2, height: rowH - 2, rx: 4,
+        fill: css("--heat" + d.v) }, svg);
+      hoverable(cell, `${r.name} · new pattern ${c}`, [{ value: `${d.v} of ${d.n}`, name: "runs learned" },
+        { value: d.t, name: "mean ticks (learned runs)" }]);
+    });
+  });
+  cols.forEach((c, ci) => text(svg, labelW + ci * cw + cw / 2, rows.length * rowH + 12, c, "tick", "middle"));
+}
+
+/* ---- section 1 + 2: return phase ---------------------------------------- */
+function retCell(ov, mem, pat) {
+  return RET.filter(r => r.label === `ov${ov}_${mem}` && r.pat === pat);
+}
+function renderReturn() {
+  legend("legend-mem", MEM, "rect");
+  legend("legend-mem2", MEM, "line");
+  const tblRows = [];
+  for (const ov of OV) {
+    const get = key => (g, s) => {
+      const rs = retCell(ov.key, s.key, g);
+      const reached = rs.filter(r => r.t_ret > 0);
+      const v = key === "t" ? mean(reached.map(r => r.t_ret)) : mean(rs.map(r => r.cos1));
+      const tipRows = key === "t"
+        ? [{ value: fmt0(v) + " ticks", name: "return, mean" },
+           { value: reached.map(r => r.t_ret).join(", "), name: "per seed" },
+           { value: fmt0(mean(rs.map(r => r.t_first))) + " ticks", name: "first learning" },
+           { value: `${reached.length} of ${rs.length}`, name: "runs reached" }]
+        : [{ value: fmt(v), name: "cos_ref, mean" },
+           { value: rs.map(r => fmt(r.cos1)).join(", "), name: "per seed" },
+           { value: fmt(mean(rs.map(r => r.cos10))), name: "mean of first 10" }];
+      return { v, tip: tipRows };
+    };
+    columns(`ret-t-${ov.id}`, { groups: PATS, series: MEM, get: get("t"), yMax: 300, yTicks: [0, 100, 200, 300],
+      yFmt: String, ref: { y: 200, label: ["1 presentation", "(200 ticks)"] } });
+    columns(`ret-c-${ov.id}`, { groups: PATS, series: MEM, get: get("c"), yMax: 1, yTicks: [0, 0.25, 0.5, 0.75, 1],
+      yFmt: t => t.toFixed(2) });
+    for (const p of PATS) for (const s of MEM) {
+      const rs = retCell(ov.key, s.key, p);
+      const reached = rs.filter(r => r.t_ret > 0);
+      tblRows.push([ov.name, p, s.name, fmt0(mean(rs.map(r => r.t_first))), fmt0(mean(reached.map(r => r.t_ret))),
+        `${reached.length}/${rs.length}`, fmt(mean(rs.map(r => r.probe))), fmt(mean(rs.map(r => r.z))),
+        fmt(mean(rs.map(r => r.cos1))), fmt(mean(rs.map(r => r.cos10)))]);
+    }
+  }
+  table("tbl-ret", ["", "pattern", "memory", "first learning (ticks)", "return (ticks)", "reached",
+    "probe margin before", "Z margin", "cos_ref first", "cos_ref mean 10"], tblRows);
+
+  // section 2: A's traces per phase, A's savings
+  const trRows = [];
+  for (const ov of OV) {
+    const names = [...new Set(CLP.filter(r => r.label === `ov${ov.key}_pool`).sort((a, b) => a.phase - b.phase).map(r => r.name))];
+    const perPhase = (mem, field) => names.map((_, i) =>
+      mean(CLP.filter(r => r.label === `ov${ov.key}_${mem}` && r.phase === i).map(r => r[field])));
+    const series = MEM.map(s => ({ ...s, values: perPhase(s.key, "tr_A") }));
+    const pool = Object.fromEntries(MEM.map(s => [s.key, perPhase(s.key, "pool")]));
+    const ev = Object.fromEntries(MEM.map(s => [s.key, perPhase(s.key, "evicted")]));
+    const top = Math.max(...series.flatMap(s => s.values));
+    const step = top > 1000 ? 500 : 200;
+    const yMax = Math.ceil(top / step) * step;
+    const yTicks = []; for (let t = 0; t <= yMax; t += step) yTicks.push(t);
+    lines(`tr-${ov.id}`, { xs: names, series, yMax, yTicks, yFmt: t => t.toLocaleString("en-US"),
+      tipRows: i => series.map(s => ({ value: fmt0(s.values[i]), name: `${s.name} (pool ${fmt0(pool[s.key][i])}, evicted ${fmt0(ev[s.key][i])})`,
+        color: css(s.color) })) });
+    const savRows = MEM.map(s => {
+      const rs = retCell(ov.key, s.key, "A").filter(r => r.t_ret > 0 && r.t_first > 0);
+      const sv = rs.map(r => r.t_first / r.t_ret);
+      return { label: s.name, v: mean(sv), color: s.color,
+        tip: [{ value: fmt(mean(sv), 0) + "×", name: "savings, mean" }, { value: sv.map(x => x.toFixed(0)).join(", "), name: "per seed" }] };
+    });
+    const sMax = Math.ceil(Math.max(...savRows.map(r => r.v)) / 50) * 50;
+    const sTicks = []; for (let t = 0; t <= sMax; t += 50) sTicks.push(t);
+    hbars(`sav-${ov.id}`, { rows: savRows, domain: [0, sMax], ticks: sTicks, tickFmt: String,
+      valFmt: v => v.toFixed(0) + "×", labelW: 92, rowH: 40 });
+    names.forEach((n, i) => trRows.push([ov.name, n, ...MEM.flatMap(s => [fmt0(series.find(x => x.key === s.key).values[i]), fmt0(pool[s.key][i])])]));
+    savRows.forEach(r => trRows.push([ov.name, "A's savings", r.label, fmt(r.v, 1) + "×", "", "", "", ""]));
+  }
+  table("tbl-tr", ["", "phase", "pool: A traces", "pool size", "delete: A traces", "pool size", "cap 2048: A traces", "pool size"], trRows);
+  const a0 = m => mean(retCell("0", m, "A").filter(r => r.t_ret > 0).map(r => r.t_ret));
+  const c0 = m => mean(retCell("0", m, "A").map(r => r.cos1));
+  document.getElementById("tile-a").textContent = `${fmt0(a0("pool"))} vs ${fmt0(a0("delete"))} ticks`;
+  document.getElementById("tile-cos").textContent = `${fmt(c0("pool"))} vs ${fmt(c0("delete"))}`;
+}
+
+/* ---- section 3: ablation ------------------------------------------------ */
+const ABL_ROWS = [
+  ["full", "full"], ["no_budget", "no energy budget"], ["no_homeostasis", "no homeostasis"],
+  ["no_pool", "no pool (delete)"], ["no_shadow", "no shadow trigger"], ["no_protection", "no protection"],
+  ["plus_idf", "plus IDF"],
+];
+function ablStats(ov, key) {
+  const rs = ABL.filter(r => r.label === `ov${ov}_${key}`);
+  const sv = rs.filter(r => r.t1_d > 0 && r.t3_d > 0).map(r => r.t1_d / r.t3_d);
+  const withN = rs.filter(r => r.novel_d > -1.5);
+  return { n: rs.length, sv, rch: rs.filter(r => r.t3_d > 0).length, hasN: withN.length > 0,
+    fadN: withN.filter(r => r.probe_d <= r.novel_d).length, own: mean(rs.map(r => r.own_d)),
+    cos: mean(rs.map(r => r.auc_ref)), cosAll: rs.map(r => r.auc_ref) };
+}
+/* Same validity rules as RESULTS.md [R9]: savings only if A was learned and forgotten. */
+function ablNote(st) {
+  if (st.rch === 0) return `never relearned (0/${st.n})`;
+  if (st.own < 0.1) return `not valid: A never learned (margin ${fmt(st.own)})`;
+  if (st.hasN && st.fadN < st.n / 2) return `not valid: A not forgotten (${st.fadN}/${st.n})`;
+  return null;
+}
+function renderAblation() {
+  const tbl = [];
+  for (const ov of OV) {
+    const rows = ABL_ROWS.map(([key, name]) => {
+      const st = ablStats(ov.key, key), note = ablNote(st);
+      return { name, st, note, color: key === "no_pool" ? "--delete" : "--pool" };
+    });
+    hbars(`abl-s-${ov.id}`, {
+      rows: rows.map(r => ({ label: r.name, v: r.note ? NaN : Math.max(1, mean(r.st.sv)), note: r.note, color: r.color,
+        tip: [{ value: r.note || fmt(mean(r.st.sv), 1) + "× ± " + fmt(sd(r.st.sv), 1), name: "savings vs C, D" },
+              { value: `${r.st.rch} of ${r.st.n}`, name: "runs relearned A" },
+              { value: r.st.hasN ? `${r.st.fadN} of ${r.st.n}` : "no novel test at overlap 0", name: "A forgotten (novel test)" }] })),
+      domain: [1, 200], ticks: [1, 10, 100], tickFmt: t => t + "×", valFmt: v => (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + "×",
+      log: true, labelW: 130 });
+    hbars(`abl-c-${ov.id}`, {
+      rows: rows.map(r => ({ label: r.name, v: r.st.cos, color: r.color,
+        tip: [{ value: fmt(r.st.cos), name: "cos_ref, mean" }, { value: r.st.cosAll.map(x => fmt(x)).join(", "), name: "per seed" }] })),
+      domain: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1], tickFmt: t => t.toFixed(2), valFmt: v => v.toFixed(2), labelW: 130 });
+    for (const r of rows) tbl.push([ov.name, r.name, r.note || fmt(mean(r.st.sv), 1) + "×", `${r.st.rch}/${r.st.n}`,
+      r.st.hasN ? `${r.st.fadN}/${r.st.n}` : "–", fmt(r.st.own), fmt(r.st.cos)]);
+  }
+  table("tbl-abl", ["", "condition", "savings vs C, D", "relearned", "forgotten (novel test)", "A's own margin", "cos_ref"], tbl);
+}
+
+/* ---- section 4: schedule-1 capacity -------------------------------------- */
+const CAP_ROWS = [
+  { label: "s1_ov0_noidf_prot_off", name: "overlap 0" },
+  { label: "s1_ov0_noidf_prot_on", name: "overlap 0, protection" },
+  { label: "s1_ov0.5_noidf_prot_off", name: "overlap 0.5, no IDF" },
+  { label: "s1_ov0.5_noidf_prot_on", name: "overlap 0.5, no IDF, prot." },
+  { label: "s1_ov0.5_idf_prot_off", name: "overlap 0.5, IDF" },
+  { label: "s1_ov0.5_idf_prot_on", name: "overlap 0.5, IDF, prot." },
+];
+function renderCapacity() {
+  const phases = [...new Set(CL1.sort((a, b) => a.phase - b.phase).map(r => r.new))];
+  const cell = (label, i) => CL1.filter(r => r.label === label && r.phase === i);
+  heat("cap-heat", { rows: CAP_ROWS, cols: phases, get: (r, i) => {
+    const rs = cell(r.label, i), ok = rs.filter(x => x.t_new > 0);
+    return { v: ok.length, n: rs.length, t: ok.length ? fmt0(mean(ok.map(x => x.t_new))) : "–" };
+  } });
+  legend("legend-heat", [0, 1, 2, 3, 4].map(v => ({ name: `${v} of 4`, color: "--heat" + v })), "rect");
+  const PROT = [{ key: "prot_off", name: "protection off", color: "--prot-off" }, { key: "prot_on", name: "protection on", color: "--prot-on" }];
+  legend("legend-prot", PROT, "line");
+  const tbl = [];
+  for (const [id, pre] of [["0", "s1_ov0_noidf_"], ["05", "s1_ov0.5_idf_"]]) {
+    const series = PROT.map(p => ({ ...p, values: phases.map((_, i) => mean(cell(pre + p.key, i).map(r => r.old_mean))),
+      z: phases.map((_, i) => mean(cell(pre + p.key, i).map(r => r.z))) }));
+    lines(`cap-m-${id}`, { xs: phases, series, yMax: 1, yTicks: [0, 0.25, 0.5, 0.75, 1], yFmt: t => t.toFixed(2),
+      tipRows: i => series.map(s => ({ value: fmt(s.values[i]), name: `${s.name} (Z ${fmt(s.z[i])})`, color: css(s.color) })) });
+  }
+  for (const r of CAP_ROWS) phases.forEach((p, i) => {
+    const rs = cell(r.label, i), ok = rs.filter(x => x.t_new > 0);
+    tbl.push([r.name, p, `${ok.length}/${rs.length}`, ok.length ? fmt0(mean(ok.map(x => x.t_new))) : "–",
+      fmt(mean(rs.map(x => x.own_new))), fmt(mean(rs.map(x => x.old_mean))), fmt(mean(rs.map(x => x.z)))]);
+  });
+  table("tbl-cap", ["config", "new pattern", "learned", "ticks (learned runs)", "end margin", "older patterns' margin", "Z margin"], tbl);
+}
+
+/* ---- render (again on resize and on light/dark change) ------------------- */
+function renderAll() { hideTip(); renderReturn(); renderAblation(); renderCapacity(); }
+renderAll();
+/* Re-render only when the width changes (rendering itself changes the height). */
+const mainEl = document.querySelector("main");
+let rt, lastW = mainEl.clientWidth;
+new ResizeObserver(() => {
+  if (mainEl.clientWidth === lastW) return;
+  lastW = mainEl.clientWidth;
+  clearTimeout(rt); rt = setTimeout(renderAll, 120);
+}).observe(mainEl);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+</body>
+</html>

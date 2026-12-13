@@ -3,6 +3,39 @@
 Short summaries of experiment sweeps. The raw outputs (`results/`) are git-ignored and
 can be regenerated with the commands given (runs are seeded).
 
+## v1 summary (2026-12-13)
+
+**Charts:** [`docs/v1_results.html`](docs/v1_results.html) (self-contained; rebuild with
+`scripts/make_viz.sh` after rerunning the experiments).
+
+- **Savings: yes, through the dormant pool.** A forgotten pattern comes back much faster than
+  it was first learned, and on its old neurons. In the A/B/A main configuration the savings are
+  84× (overlap 0) and 5.6× (overlap 0.5) with the pool. With delete there are no savings at
+  overlap 0 (1.0×), and at overlap 0.5 A is never relearned [R8], [R9].
+- **It holds over many patterns.** After 11 new patterns learned without rehearsal, A returns
+  in ~22 ticks instead of ~232 with delete (overlap 0; cos_ref 0.94 vs 0.09). The same holds
+  for H and M, which were dropped later [R10].
+- **The pool's capacity sets how far back this works, not time.** Savings last exactly as long
+  as a pattern's traces are in the pool. With a smaller pool, FIFO eviction removes the oldest
+  traces first, and those patterns relearn like delete [R10].
+- **Each mechanism earns its place** (ablation [R9]):
+  - the energy budget is needed for learning at all;
+  - homeostasis keeps patterns separable;
+  - the shadow trigger keeps noise from reactivating traces;
+  - IDF is required when patterns share inputs.
+  - Protection has no measurable effect while free neurons exist.
+- **Limits:**
+  - Without rehearsal, every new pattern overwrites the most recently forgotten neurons.
+  - With rehearsal, capacity is ~6–8 patterns (512 neurons, k 16); after that no new pattern
+    is learned and the old codes blur [R10].
+
+**First v2 idea: evict by importance, not age.** The pool now evicts the oldest trace (FIFO), so
+the earliest-learned pattern loses its savings first, however well it was learned or how often
+it came back. Instead, evict the trace with the lowest importance, e.g. its consolidated
+weight (`w_peak`) or how often it has been reactivated. The return test with
+`--pool_capacity=2048` is the ready-made comparison: does A survive while rarely-used traces
+are evicted?
+
 ---
 
 ## 2026-12-12 — Protection by "forgotten consolidated weight" (`protect_src`)
